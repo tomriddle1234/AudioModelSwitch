@@ -1,0 +1,4 @@
+# The panel compares its APO configuration with the installed file verbatim.
+/AudioModelSwitch.txt -text
+/reference.pcm binary
+/Monitor.ico binary

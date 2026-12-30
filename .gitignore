@@ -1,0 +1,13 @@
+# Only track source and build inputs at the project root.
+/*
+!/.gitignore
+!/.gitattributes
+!/*.cs
+!/build.cmd
+!/Install-Apo.ps1
+!/AudioModelSwitch.txt
+!/Monitor.ico
+!/reference.pcm
+!/LICENSE
+# Machine-specific endpoints and other private overrides.
+*.local.*

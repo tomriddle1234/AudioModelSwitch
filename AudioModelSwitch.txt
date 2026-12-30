@@ -1,0 +1,59 @@
+# Audio Model Switch - Equalizer APO 1.4.2 / Banana output insert
+# One atomic snapshot. Values are parsed on configuration reload, never per sample.
+If: deviceName == "Voicemeeter" and deviceGuid == "" and inputChannelCount == 8 and outputChannelCount == 8
+Eval: ams=regexSearch("^([0-5]),([0-9]+),([01]),([0-9]+),([0-9]+),([0-9]+)$",readRegString("HKEY_CURRENT_USER\\Software\\AudioModelSwitch","Routing"))
+Eval: amode=str2dbl(ams[1]); afreq=str2dbl(ams[2]); arev=str2dbl(ams[3]); ad1=str2dbl(ams[4]); ad2=str2dbl(ams[5]); ad3=str2dbl(ams[6])
+If: amode > 0
+Channel: all
+If: amode == 5 and connectionName != "Output A3"
+Copy: 1=0.0 2=0.0 3=0.0 4=0.0 5=0.0 6=0.0 7=0.0 8=0.0
+ElseIf: connectionName == "Output A1"
+If: amode == 2
+Copy: 1=1+3 2=2+3
+ElseIf: amode >= 3
+Copy: 1=1+3+5+7 2=2+3+6+8
+EndIf:
+If: amode == 4
+Copy: 3=0.0 4=0.0 5=0.0 6=0.0 7=0.0 8=0.0
+ElseIf: afreq >= 40 and afreq <= 120
+# Two Butterworth sections per branch. Keep original LFE (4) out of the LP.
+Copy: 5=0.5*1+0.5*2
+Channel: 5
+Filter: ON LPQ Fc `afreq` Hz Q 0.7071067812
+Filter: ON LPQ Fc `afreq` Hz Q 0.7071067812
+Channel: 1 2
+Filter: ON HPQ Fc `afreq` Hz Q 0.7071067812
+Filter: ON HPQ Fc `afreq` Hz Q 0.7071067812
+Channel: all
+Copy: 3=4+5 4=4+5 5=0.0 6=0.0 7=0.0 8=0.0
+Else:
+Copy: 3=4 5=0.0 6=0.0 7=0.0 8=0.0
+EndIf:
+If: ad1 > 0
+Channel: 1 2 3 4
+Delay: `ad1` ms
+EndIf:
+ElseIf: connectionName == "Output A2"
+Copy: 1=3 2=3 3=0.0 4=0.0 5=0.0 6=0.0 7=0.0 8=0.0
+If: ad2 > 0
+Channel: 1 2
+Delay: `ad2` ms
+EndIf:
+ElseIf: connectionName == "Output A3"
+If: amode == 5
+# Same full-range fold as 2.0, without LFE. Only the optical pair is fed.
+Copy: 1=1+3+5+7 2=2+3+6+8 3=0.0 4=0.0 5=0.0 6=0.0 7=0.0 8=0.0
+Else:
+Copy: 1=5+7 2=6+8 3=0.0 4=0.0 5=0.0 6=0.0 7=0.0 8=0.0
+EndIf:
+If: ad3 > 0
+Channel: 1 2
+Delay: `ad3` ms
+EndIf:
+If: arev == 1
+Copy: 1=2 2=1
+EndIf:
+EndIf:
+Channel: all
+EndIf:
+EndIf:
