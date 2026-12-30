@@ -48,7 +48,7 @@ class CheckRear:Mix {
             }
             Stop();Thread.Sleep(1500);
             Select(RearOnly,false);Check(RearOnly);
-            Require(!Read("Bus[1].device.name").Contains("LG TV"),"HDMI on cold rear start");
+            Require(!OutputMatches(1),"HDMI on cold rear start");
         }catch(Exception ex){Console.WriteLine(ex);return 1;}
         finally{Stop();Thread.Sleep(1200);}
         Require(!Native.Running&&Default(0)==l6&&Default(1)==l6&&Native.State==Native.Idle,"restore");

@@ -4,7 +4,8 @@ Set-Location -LiteralPath $PSScriptRoot
 $folder='C:\Program Files\EqualizerAPO\config'
 $main=Join-Path $folder 'config.txt'
 $target=Join-Path $folder 'AudioModelSwitch.txt'
-$original='0D9F07FDEE8A103B0B5F9AD3E20B08404F38F5475F832FF6B2D00691B4DDB004'
+$original=(Get-Content -LiteralPath 'devices.local.json' -Raw -Encoding utf8 | ConvertFrom-Json).apoBaseSha256
+if($original -notmatch '^[0-9A-Fa-f]{64}$'){throw 'Set apoBaseSha256 to the SHA256 of your original config.txt backup.'}
 if (Get-Process VoicemeeterClient -ErrorAction SilentlyContinue) {throw 'Exit the APO Voicemeeter client before installation.'}
 $base=[IO.File]::ReadAllText("$PSScriptRoot\backup\pre-native\config.txt")
 if ((Get-FileHash 'backup\pre-native\config.txt').Hash -ne $original) {throw 'Backup differs'}

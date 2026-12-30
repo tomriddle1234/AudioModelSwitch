@@ -1,0 +1,10 @@
+{
+  "voicemeeterInputId": "",
+  "mainOutputId": "",
+  "centerOutputId": "",
+  "surroundOutputId": "",
+  "mainAsio": "",
+  "centerWdm": "",
+  "surroundWdm": "",
+  "apoBaseSha256": ""
+}

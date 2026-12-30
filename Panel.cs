@@ -48,6 +48,11 @@ class MonitorPanel : Form {
         }
         bool first;show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\L6ListeningPanel",out first);
         if(!first){show.Set();return;}
+        try{var devices=DeviceConfig.Local.Value;}
+        catch(Exception ex){
+            MessageBox.Show("请检查 devices.local.json。\n"+ex.Message,"Audio Model Switch",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            return;
+        }
         using(var p=new MonitorPanel(false))try{Application.Run(p);}finally{
             p.timer.Dispose();p.tray.Dispose();if(Mix.active)Mix.Stop();
         }

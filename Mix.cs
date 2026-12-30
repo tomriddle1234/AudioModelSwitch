@@ -157,9 +157,7 @@ class Mix : Route {
         VBVMR_IsParametersDirty();
         for(int i=0;i<40;i++){
             Thread.Sleep(100);VBVMR_IsParametersDirty();
-            if(Read("Bus[0].device.name").Contains("ZOOM L6") &&
-               (!hadTV||Read("Bus[1].device.name").Contains("LG TV")) &&
-               (!hadSP||Read("Bus[2].device.name").Contains("Realtek")))return;
+            if(OutputMatches(0)&&(!hadTV||OutputMatches(1))&&(!hadSP||OutputMatches(2)))return;
         }
         throw new Exception("未连接 ZOOM L6 ASIO "+Read("Bus[0].device.name")+" | "+Read("Bus[1].device.name")+" | "+Read("Bus[2].device.name"));
     }
@@ -212,9 +210,9 @@ class Mix : Route {
         if(Used(m,2)&&!Active(tv))throw new Exception("请先打开 LG 电视，或选择 4.1");
         if(Used(m,3)&&!Active(sp))throw new Exception("光纤输出不可用");
         if(!active)Start(m);
-        if(VBVMR_IsParametersDirty()<0||!Read("Bus[0].device.name").Contains("ZOOM L6")||
-           (Used(m,2)&&hadTV&&!Read("Bus[1].device.name").Contains("LG TV")) ||
-           (Used(m,3)&&hadSP&&!Read("Bus[2].device.name").Contains("Realtek")))throw new Exception("Banana 未连接指定的音频输出");
+        if(VBVMR_IsParametersDirty()<0||!OutputMatches(0)||
+           (Used(m,2)&&hadTV&&!OutputMatches(1)) ||
+           (Used(m,3)&&hadSP&&!OutputMatches(2)))throw new Exception("Banana 未连接指定的音频输出");
         if(!AlreadyConnected(m)){Connect(m);Clear();}
         if(automatic){
             Set(vm,0);Set(vm,1);

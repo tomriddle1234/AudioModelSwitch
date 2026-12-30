@@ -4,6 +4,8 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Linq;
+using System.Runtime.Serialization;
+using System.Runtime.Serialization.Json;
 [ComImport,Guid("a95664d2-9614-4f35-a746-de8db63617e6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 interface Enumerator{
  void Enum(int f,int s,out IntPtr p);
@@ -23,24 +25,51 @@ interface Policy{
  void gp();void sp();void gm();void sm();void gv();void sv();
  void Default([MarshalAs(UnmanagedType.LPWStr)]string id,int role);
 }
+[DataContract]
+sealed class DeviceConfig {
+    [DataMember] public string voicemeeterInputId {get;private set;}
+    [DataMember] public string mainOutputId {get;private set;}
+    [DataMember] public string centerOutputId {get;private set;}
+    [DataMember] public string surroundOutputId {get;private set;}
+    [DataMember] public string mainAsio {get;private set;}
+    [DataMember] public string centerWdm {get;private set;}
+    [DataMember] public string surroundWdm {get;private set;}
+    public static readonly Lazy<DeviceConfig> Local=new Lazy<DeviceConfig>(()=>
+        Load(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"devices.local.json")));
+
+    static string Endpoint(string id){
+        const string prefix="{0.0.0.00000000}.";
+        Guid guid;
+        id=(id??"").Trim();
+        if(!id.StartsWith(prefix,StringComparison.Ordinal)||
+           !Guid.TryParseExact(id.Substring(prefix.Length),"B",out guid)||guid==Guid.Empty)
+            throw new InvalidDataException("请填写有效的 Windows 播放设备 ID。");
+        return prefix+guid.ToString("B");
+    }
+    public static DeviceConfig Load(string path){
+        if(!File.Exists(path))throw new FileNotFoundException("请复制 devices.example.json 为 devices.local.json 并填写设备信息。");
+        DeviceConfig c;
+        using(var data=new MemoryStream(Encoding.UTF8.GetBytes(File.ReadAllText(path))))
+            c=(DeviceConfig)new DataContractJsonSerializer(typeof(DeviceConfig)).ReadObject(data);
+        if(c==null)throw new InvalidDataException("配置文件为空。");
+        c.voicemeeterInputId=Endpoint(c.voicemeeterInputId);
+        c.mainOutputId=Endpoint(c.mainOutputId);
+        c.centerOutputId=Endpoint(c.centerOutputId);
+        c.surroundOutputId=Endpoint(c.surroundOutputId);
+        if(new[]{c.voicemeeterInputId,c.mainOutputId,c.centerOutputId,c.surroundOutputId}.Distinct().Count()!=4)
+            throw new InvalidDataException("四个播放设备 ID 不能重复。");
+        if(new[]{c.mainAsio,c.centerWdm,c.surroundWdm}.Any(string.IsNullOrWhiteSpace)||
+           string.Equals(c.centerWdm,c.surroundWdm,StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("请检查 ASIO 和两路 WDM 的设备名。");
+        return c;
+    }
+}
 class Audio {
- // Local Windows playback endpoint IDs, one per line next to the executable.
- // Order: Voicemeeter Input, ZOOM L6, LG HDMI, Realtek Digital Output.
- // Get-PnpDevice -Class AudioEndpoint -PresentOnly | Select-Object FriendlyName,InstanceId
- // Remove the SWD\MMDEVAPI\ prefix from each playback InstanceId.
- static readonly Lazy<string[]> endpoints=new Lazy<string[]>(delegate {
-     string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"devices.local.ini");
-     if(!File.Exists(path))throw new FileNotFoundException("缺少本机音频设备配置 devices.local.ini",path);
-     var ids=File.ReadAllLines(path).Select(s=>s.Trim()).ToArray();
-     if(ids.Length!=4 || ids.Distinct(StringComparer.OrdinalIgnoreCase).Count()!=4 ||
-        ids.Any(id=>!id.StartsWith("{0.0.0.00000000}.{",StringComparison.Ordinal)))
-         throw new InvalidDataException("请检查 devices.local.ini 中的四个播放设备 ID");
-     return ids;
- });
- public static string vm {get{return endpoints.Value[0];}}
- public static string l6 {get{return endpoints.Value[1];}}
- public static string tv {get{return endpoints.Value[2];}}
- public static string sp {get{return endpoints.Value[3];}}
+ protected static DeviceConfig Config {get{return DeviceConfig.Local.Value;}}
+ public static string vm {get{return Config.voicemeeterInputId;}}
+ public static string l6 {get{return Config.mainOutputId;}}
+ public static string tv {get{return Config.centerOutputId;}}
+ public static string sp {get{return Config.surroundOutputId;}}
  static Enumerator en=(Enumerator)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("bcde0395-e52f-467c-8e3d-c4579291692e")));
  static Policy pol=(Policy)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")));
  public static string Default(int role){

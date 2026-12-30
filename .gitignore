@@ -9,5 +9,6 @@
 !/Monitor.ico
 !/reference.pcm
 !/LICENSE
+!/devices.example.json
 # Machine-specific endpoints and other private overrides.
 *.local.*
