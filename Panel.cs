@@ -9,6 +9,9 @@ using System.Runtime.InteropServices;
 using System.Collections.Generic;
 
 class MonitorPanel : Form {
+    const int AboutButton=41,AboutClose=42,AboutLink=43;
+    const string Repository="https://github.com/tomriddle1234/AudioModelSwitch";
+    bool about;
     static readonly string[] Modes={"日常直出","5.1 环绕","4.1 环绕","2.1 音箱","2.0 全频","仅后环绕"};
     static readonly string[] Hints={
         "Windows 直连 L6，音量与低音炮由硬件控制。",
@@ -40,9 +43,11 @@ class MonitorPanel : Form {
         Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
         SetProcessDPIAware();Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
         if(args.Contains("--preview")){
-            using(var p=new MonitorPanel(true))for(int m=0;m<Modes.Length;m++){
-                p.mode=m;
-                using(var bmp=new Bitmap(980,632)){using(var gr=Graphics.FromImage(bmp))p.Draw(gr);bmp.Save("preview"+m+".png");}
+            using(var p=new MonitorPanel(true)){
+                for(int m=0;m<Modes.Length;m++){
+                    p.mode=m;p.SavePreview("preview"+m+".png");
+                }
+                p.mode=1;p.about=true;p.SavePreview("about.png");
             }
             return;
         }
@@ -55,6 +60,12 @@ class MonitorPanel : Form {
         }
         using(var p=new MonitorPanel(false))try{Application.Run(p);}finally{
             p.timer.Dispose();p.tray.Dispose();if(Mix.active)Mix.Stop();
+        }
+    }
+    void SavePreview(string path){
+        using(var bmp=new Bitmap(980,632)){
+            using(var gr=Graphics.FromImage(bmp))Draw(gr);
+            bmp.Save(path,System.Drawing.Imaging.ImageFormat.Png);
         }
     }
     MonitorPanel(bool render){
@@ -74,6 +85,9 @@ class MonitorPanel : Form {
         for(int i=0;i<6;i++)areas[10+i]=new Rectangle(x[i]-30,y[i]-18,60,36);
         areas[20]=new Rectangle(775,159,166,36);areas[21]=new Rectangle(44,507,320,34);
         areas[40]=new Rectangle(318,14,231,46);
+        areas[AboutButton]=new Rectangle(860,17,97,38);
+        areas[AboutClose]=new Rectangle(664,450,94,36);
+        areas[AboutLink]=new Rectangle(222,450,196,36);
         for(int i=0;i<8;i++)areas[30+i]=new Rectangle(412+i%4*135,211+i/4*171,130,151);
         if(render)return;
         int dark=1;DwmSetWindowAttribute(Handle,20,ref dark,4);
@@ -94,6 +108,7 @@ class MonitorPanel : Form {
         };
         tray.ContextMenuStrip.Items.Add(trial);
         tray.ContextMenuStrip.Items.Add("打开面板",null,(o,e)=>Reveal());
+        tray.ContextMenuStrip.Items.Add("About  ·  关于本项目",null,(o,e)=>{Reveal();ShowAbout(true);});
         tray.ContextMenuStrip.Items.Add("恢复日常并退出",null,(o,e)=>Close());
         Resize+=(o,e)=>{if(WindowState==FormWindowState.Minimized)Hide();};
         FormClosing+=(o,e)=>{if(Mix.active)Switch(0);};
@@ -154,6 +169,7 @@ class MonitorPanel : Form {
     }
     void Switch(int m){
         if(busy)return;
+        if(about)ShowAbout(false);
         busy=true;pending=0;UseWaitCursor=true;notice="正在切换到 "+Modes[m];Refresh();
         try{
             Mix.Select(m,true);
@@ -166,6 +182,9 @@ class MonitorPanel : Form {
         }
     }
     bool Available(int id){
+        if(about)return id==AboutClose||id==AboutLink;
+        if(id==AboutButton)return true;
+        if(id==AboutClose||id==AboutLink)return false;
         if(id==40)return mode!=0;
         if(id<0)return false;
         if(id<Modes.Length||id==21)return true;
@@ -188,6 +207,11 @@ class MonitorPanel : Form {
     void Press(int id){
         if(!Available(id)||busy)return;
         if(id<Modes.Length)Switch(id);
+        else if(id==AboutButton||id==AboutClose)ShowAbout(id==AboutButton);
+        else if(id==AboutLink){
+            try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Repository){UseShellExecute=true});}
+            catch(System.ComponentModel.Win32Exception){MessageBox.Show(this,Repository,"GitHub");}
+        }
         else if(id==40)PeakDetails();
         else if(id<20){
             if(!Mix.active)return;
@@ -212,6 +236,8 @@ class MonitorPanel : Form {
     protected override void OnMouseLeave(EventArgs e){hot=-1;Invalidate();}
     protected override void OnMouseWheel(MouseEventArgs e){int k=Hit(e.Location);if(k>=30&&k<38)Adjust(k,values[k-30]+Math.Sign(e.Delta),true);}
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
+        if(key==Keys.F1){ShowAbout(!about);return true;}
+        if(about&&key==Keys.Escape){ShowAbout(false);return true;}
         if(key==Keys.Escape){try{Mix.TestPort(-1);}catch(Exception ex){Fail(ex);}Invalidate();return true;}
         if(key>=Keys.D1&&key<=Keys.D6){Press(key-Keys.D1);return true;}
         if(key==Keys.Tab||key==(Keys.Shift|Keys.Tab)){
@@ -325,14 +351,19 @@ class MonitorPanel : Form {
             TextAt((overLit?"表头  ":"最高  ")+BusNames[maxBus]+"  "+Db(highest),322,26,14,gold,true);
             TextAt("Voicemeeter   ·   点击详情",322,48,12,hot==40?ink:muted);
         }else TextAt(mode==0?"UNITY   /   0 dB":"0 dB   ·   总线电平",322,37,14,hot==40?ink:aqua,true,0,mode==0);
-        Box(558,17,399,38,7,C(0x191e22),edge);
-        Circle(578,36,4,notice==""?aqua:gold);
-        string status=mode==0?"ZOOM L6     /     DIRECT":"L6 ASIO    /    APO    /    48 kHz";
+        Box(558,17,290,38,7,C(0x191e22),edge);
+        Circle(575,36,4,notice==""?aqua:gold);
+        string status=mode==0?"ZOOM L6   /   DIRECT":"L6 ASIO  /  APO  /  48 kHz";
         if(Mix.Used(mode,3)){
             int wdm=preview?Mix.TargetWdm(mode,512):Mix.CurrentWdm;
-            status="L6 ASIO  /  APO  /  48 kHz  /  WDM "+wdm;
+            status="L6 ASIO / APO / 48 kHz / WDM "+wdm;
         }
-        TextAt(notice!=""?notice:status,594,36,14,notice==""?aqua:gold,true,0,notice=="");
+        TextAt(notice!=""?notice:status,588,36,13,notice==""?aqua:gold,true,0,notice=="");
+        bool info=hot==AboutButton;
+        Box(860,17,97,38,7,info?C(0x233d3a):surface,info?aqua:edge);
+        using(var pen=new Pen(aqua,1.5f))g.DrawEllipse(pen,875,28,16,16);
+        Circle(883,32.5f,1.1f,aqua);Line(883,35,883,40,aqua,2);
+        TextAt("About",899,36,14,info?aqua:ink,true);
         for(int i=0;i<Modes.Length;i++){
             var a=areas[i];bool active=i==mode;
             Box(a.X,a.Y,a.Width,a.Height,7,active?aqua:hot==i?edge:surface,active?aqua:hot==i?muted:edge);
@@ -372,6 +403,36 @@ class MonitorPanel : Form {
         Line(23,592,956,592,edge);
         TextAt(mode==0?"按 1–6 快速切换模式，最小化后可在托盘切换。":mode==Mix.RearOnly?"点击 SL 或 SR 试听 6 秒，再点或按 Esc 停止。":"以左前为准  ·  点击试听 6 秒，再点或按 Esc 停止。",23,611,12,mode==0?muted:gold);
         TextAt("上下拖动旋钮   /   滚轮微调   /   右键恢复初始值",956,611,12,muted,false,2);
-        if(focus>=0){var a=areas[focus];a.Inflate(3,3);using(var p=new Pen(gold))g.DrawRectangle(p,a);}
+        if(about)DrawAbout();
+        if(focus>=0&&Available(focus)){var a=areas[focus];a.Inflate(3,3);using(var p=new Pen(gold))g.DrawRectangle(p,a);}
+    }
+    void ShowAbout(bool visible){
+        if(busy||drag>=0)return;
+        focus=focus<0?-1:visible?AboutClose:AboutButton;
+        about=visible;hot=-1;Cursor=Cursors.Default;Invalidate();
+    }
+    void DrawAbout(){
+        using(var shade=new SolidBrush(Color.FromArgb(196,5,8,11)))g.FillRectangle(shade,0,0,980,632);
+        Box(190,116,600,400,14,C(0x1b2026),C(0x414c55));
+        int[] bars={12,24,38,20,30,14};
+        for(int i=0;i<bars.Length;i++)Box(224+7*i,171-bars[i]/2,4,bars[i],2,aqua,aqua);
+        TextAt("Audio Model Switch",281,169,27,ink,true);
+        TextAt("GPL v3",758,171,14,aqua,true,2,true);
+        TextAt("一键切换 Windows 桌面监听与多声道回放。",222,218,17,ink,true);
+        TextAt("日常听音乐直连声卡，看电影时用电视播放中置，光纤连接环绕箱。",222,252,15,muted);
+        TextAt("按 1–6 切换模式，点选声道试听，随时调整分频与延时。",222,278,15,muted);
+        Line(222,308,758,308,edge);
+        TextAt("Voicemeeter Banana",222,339,15,aqua,true,0,true);
+        TextAt("分配 ASIO、HDMI 和光纤输出",430,339,14,ink);
+        TextAt("Equalizer APO",222,373,15,aqua,true,0,true);
+        TextAt("处理声道混合、LR4 分频与延时",430,373,14,ink);
+        TextAt("devices.local.json",222,407,15,muted,true,0,true);
+        TextAt("设备映射保存在本机",430,407,14,ink);
+        var link=areas[AboutLink];var close=areas[AboutClose];
+        Box(link.X,link.Y,link.Width,link.Height,6,surface,hot==AboutLink?aqua:edge);
+        TextAt("GitHub 项目主页",link.X+18,468,14,hot==AboutLink?aqua:ink,true);
+        Line(388,473,398,463,aqua,1.6f);Line(390,463,398,463,aqua,1.6f);Line(398,463,398,471,aqua,1.6f);
+        Box(close.X,close.Y,close.Width,close.Height,6,hot==AboutClose?ink:aqua,aqua);
+        TextAt("关闭",711,468,14,bg,true,1);
     }
 }

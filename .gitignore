@@ -10,5 +10,10 @@
 !/reference.pcm
 !/LICENSE
 !/devices.example.json
+!/README.md
+!/docs/
+/docs/*
+!/docs/panel.png
+!/docs/about.png
 # Machine-specific endpoints and other private overrides.
 *.local.*
