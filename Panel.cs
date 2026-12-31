@@ -9,7 +9,8 @@ using System.Runtime.InteropServices;
 using System.Collections.Generic;
 
 class MonitorPanel : Form {
-    const int AboutButton=41,AboutClose=42,AboutLink=43;
+    const int AboutButton=41,AboutClose=42,AboutLink=43,BalanceButton=44;
+    BalanceDialog editor;
     const string Repository="https://github.com/tomriddle1234/AudioModelSwitch";
     bool about;
     static readonly string[] Modes={"日常直出","5.1 环绕","4.1 环绕","2.1 音箱","2.0 全频","仅后环绕"};
@@ -48,6 +49,15 @@ class MonitorPanel : Form {
                     p.mode=m;p.SavePreview("preview"+m+".png");
                 }
                 p.mode=1;p.about=true;p.SavePreview("about.png");
+                using(var dialog=new BalanceDialog(false,1,true))
+                using(var bmp=new Bitmap(dialog.ClientSize.Width,dialog.ClientSize.Height)){
+                    dialog.FormBorderStyle=FormBorderStyle.None;
+                    dialog.Opacity=0;
+                    dialog.Show();
+                    dialog.DrawToBitmap(bmp,dialog.ClientRectangle);
+                    dialog.Hide();
+                    bmp.Save("balance.png",System.Drawing.Imaging.ImageFormat.Png);
+                }
             }
             return;
         }
@@ -88,8 +98,10 @@ class MonitorPanel : Form {
         areas[AboutButton]=new Rectangle(860,17,97,38);
         areas[AboutClose]=new Rectangle(664,450,94,36);
         areas[AboutLink]=new Rectangle(222,450,196,36);
-        for(int i=0;i<8;i++)areas[30+i]=new Rectangle(412+i%4*135,211+i/4*171,130,151);
+        for(int i=0;i<8;i++)areas[i==4?BalanceButton:30+i]=new Rectangle(412+i%4*135,211+i/4*171,130,151);
         if(render)return;
+        try{Mix.balance=RearBalance.Load(RearBalance.FileName);}
+        catch(Exception ex){MessageBox.Show("环绕平衡配置无效，已旁路。\n"+ex.Message,Text);}
         int dark=1;DwmSetWindowAttribute(Handle,20,ref dark,4);
         if(File.Exists("Monitor.ico"))Icon=new Icon("Monitor.ico");
         ApplySettings(false);
@@ -158,7 +170,7 @@ class MonitorPanel : Form {
             if((notice==""||notice.StartsWith("请点")||notice=="未检测到默认输出")&&notice!=t){notice=t;Invalidate();}}
         catch{if(notice!="未检测到默认输出"){notice="未检测到默认输出";Invalidate();}}
     }
-    void Reveal(){if(!Mix.active)CheckDirect();Show();WindowState=FormWindowState.Normal;Activate();}
+    void Reveal(){if(editor!=null){editor.Activate();return;}if(!Mix.active)CheckDirect();Show();WindowState=FormWindowState.Normal;Activate();}
     void ApplySettings(bool save){
         Mix.frequency=values[0];
         Mix.frontDelay=values[5];Mix.centerDelay=values[6];Mix.sideDelay=values[7];Mix.reverse=swap;
@@ -183,7 +195,7 @@ class MonitorPanel : Form {
     }
     bool Available(int id){
         if(about)return id==AboutClose||id==AboutLink;
-        if(id==AboutButton)return true;
+        if(id==AboutButton||id==BalanceButton)return true;
         if(id==AboutClose||id==AboutLink)return false;
         if(id==40)return mode!=0;
         if(id<0)return false;
@@ -207,6 +219,13 @@ class MonitorPanel : Form {
     void Press(int id){
         if(!Available(id)||busy)return;
         if(id<Modes.Length)Switch(id);
+        else if(id==BalanceButton){
+            hot=-1;Cursor=Cursors.Default;
+            using(editor=new BalanceDialog(swap,scale,preview)){
+                try{editor.ShowDialog(this);}
+                finally{editor=null;Invalidate();}
+            }
+        }
         else if(id==AboutButton||id==AboutClose)ShowAbout(id==AboutButton);
         else if(id==AboutLink){
             try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Repository){UseShellExecute=true});}
@@ -298,6 +317,18 @@ class MonitorPanel : Form {
         Circle(x+(state?36:12),y,8,state?bg:ok?muted:dim);
     }
     void Knob(int i){
+        if(i==4){
+            var card=areas[BalanceButton];
+            int cx=card.X+65,cy=card.Y+73;
+            bool hover=hot==BalanceButton,failed=Mix.balanceError!="";
+            var b=Mix.balance;
+            Box(cx-58,cy-65,116,132,8,hover?C(0x233d3a):C(0x191e22),hover?aqua:edge);
+            TextAt("环绕平衡",cx,cy-45,14,ink,true,1);
+            TextAt(failed?"未确认":b.Active?b.Db.ToString("F2")+" dB":"0.00 dB",cx,cy-7,19,failed?gold:aqua,true,1,!failed);
+            TextAt(failed?"查看详情":b.Active?(b.Side(swap)==0?"SL":"SR")+(Mix.Used(mode,3)?"  生效":"  待用"):"已旁路",cx,cy+15,12,muted,false,1);
+            TextAt("调节  ›",cx,cy+45,14,aqua,true,1);
+            return;
+        }
         var a=areas[30+i];int x=a.X+65,y=a.Y+73;
         if(i==1){
             Box(x-58,y-65,116,132,8,C(0x191e22),edge);
@@ -306,7 +337,7 @@ class MonitorPanel : Form {
             TextAt("24 dB/oct",x,y+40,14,muted,false,1,true);
             return;
         }
-        if(i>=2&&i<=4){
+        if(i==2||i==3){
             Box(x-58,y-65,116,132,8,C(0x191e22),edge);
             TextAt(Names[i],x,y-45,14,ink,true,1);
             TextAt("0 dB",x,y-2,27,aqua,true,1,true);
@@ -423,7 +454,7 @@ class MonitorPanel : Form {
         TextAt("按 1–6 切换模式，点选声道试听，随时调整分频与延时。",222,278,15,muted);
         Line(222,308,758,308,edge);
         TextAt("Voicemeeter Banana",222,339,15,aqua,true,0,true);
-        TextAt("分配 ASIO、HDMI 和光纤输出",430,339,14,ink);
+        TextAt("分配输出，调节光纤环绕左右平衡",430,339,14,ink);
         TextAt("Equalizer APO",222,373,15,aqua,true,0,true);
         TextAt("处理声道混合、LR4 分频与延时",430,373,14,ink);
         TextAt("devices.local.json",222,407,15,muted,true,0,true);

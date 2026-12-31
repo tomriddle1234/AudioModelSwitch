@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Diagnostics;
 using System.Threading;
+using System.Collections.Generic;
 
 class Test:Mix {
     static string dir,source,output;
@@ -192,11 +193,78 @@ class Test:Mix {
             Assert(Math.Abs(db+23.602)<.01,"Reference");
         }
     }
+    static void BalanceTests(){
+        string path=Path.Combine(dir,"balance.local.json");
+        var b=RearBalance.Load(path);
+        Assert(!b.Active&&b.Db==0&&b.Percent==100,"balance defaults");
+        b.enabled=true;
+        foreach(double z in new[]{4.0,6.0,8.0}){
+            b.impedance=z;b.Ohms=1.5;
+            Assert(Math.Abs(b.Percent-100*z/(z+1.5))<1e-8,"cable ratio");
+            double db=b.Db;
+            b.Db=db;
+            Assert(Math.Abs(b.Ohms-1.5)<1e-8,"dB round trip");
+            double pct=b.Percent;b.Percent=pct;
+            Assert(Math.Abs(b.Ohms-1.5)<1e-8,"round trip");
+            Console.WriteLine("1.50 ohm / {0} ohm: {1:F2} dB, {2:F2}%",z,db,b.Percent);
+        }
+        b.output=1;
+        try{
+            b.Save(path);b.Save(path);
+            var copy=RearBalance.Load(path);
+            Assert(copy.enabled&&copy.output==1&&copy.impedance==8&&copy.ratio==b.ratio,"balance stored");
+            foreach(double invalid in new[]{0,1.01,double.NaN,double.PositiveInfinity,.01}){
+                copy.ratio=invalid;
+                try{copy.Validate();throw new Exception("invalid balance accepted");}
+                catch(InvalidDataException){}
+            }
+        }finally{File.Delete(path);}
+        const string eq="Bus[2].EQ.", left=eq+"channel[0].Trim",right=eq+"channel[1].Trim", power=eq+"on";
+        var v=new Dictionary<string,float>{{left,0},{right,0},{power,0}};
+        int writes=0;
+        bool fail=false;
+        var t=new RearTrim(key=>{
+            Assert(key.StartsWith(eq),"read outside A3");
+            return v.ContainsKey(key)?v[key]:key.EndsWith(".on")?1:0;
+        },(key,value)=>{
+            Assert(key==left||key==right||key==power,"write outside A3 trim");
+            if(fail&&key==power){fail=false;throw new IOException("write failed");}
+            v[key]=value;writes++;
+        },()=>{});
+        t.Apply(1,new RearBalance());
+        foreach(int m in new[]{0,3,4})t.Apply(m,b);
+        Assert(writes==0,"bypass must not touch EQ");
+        foreach(int m in new[]{1,2,5})foreach(int pin in new[]{0,1})foreach(bool swapped in new[]{false,true}){
+            b.output=pin;
+            Assert(Audition.Destination(m,4+b.Side(swapped),swapped)==16+pin,"physical channel lock");
+            t.Apply(m,b);
+            Assert(v[power]==1&&v[pin==0?right:left]==0&&Math.Abs(v[pin==0?left:right]-b.Db)<.0001,"A3 only");
+            int count=writes;t.Apply(m,b);
+            Assert(writes==count,"no double attenuation");
+        }
+        t.Apply(3,b);
+        Assert(v[power]==0&&v[left]==0&&v[right]==0,"restore on stereo");
+        v[eq+"channel[0].cell[1].gain"]=2;
+        try{t.Apply(1,b);}catch(Exception ex){Assert(ex.Message.Contains("旁路"),"unexpected guard");}
+        Assert(v[power]==0&&v[right]==0,"protect bypassed EQ");
+        v[eq+"channel[0].cell[1].gain"]=0;
+        fail=true;
+        try{t.Apply(1,b);throw new Exception("missing write error");}catch(IOException){}
+        Assert(v[power]==0&&v[left]==0&&v[right]==0,"restore partial write");
+        v[power]=1;v[left]=-.25f;v[right]=-3;
+        b.Db=-1.23;t.Apply(2,b);b.Db=-1.24;t.Apply(5,b);
+        Assert(v[left]==-.25f&&Math.Abs(v[right]+4.24)<.0001,"fine steps relative to saved EQ");
+        b.Percent=99.99;t.Apply(5,b);
+        Assert(Math.Abs(v[right]+3-b.Db)<.00001,"fine amplitude step");
+        b.enabled=false;t.Apply(5,b);
+        Assert(v[power]==1&&v[left]==-.25f&&v[right]==-3,"restore active EQ");
+        Console.WriteLine("PASS A3 trim, channel lock, mode isolation, save, bypass and rollback (mock Remote API)");
+    }
     static int Offline(){
         dir=Path.Combine(Path.GetTempPath(),"AMS-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try{
-            ModeSettings();Destinations();
+            ModeSettings();Destinations();BalanceTests();
             Audition.Stop();
             Assert(!Audition.MainLoaded&&!Audition.BassLoaded,"no samples before audition");
             Audition.Samples(0);

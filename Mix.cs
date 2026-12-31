@@ -6,6 +6,22 @@ using System.Runtime.InteropServices;
 class Mix : Route {
     public static int mode,frequency=85,frontDelay,sideDelay,centerDelay,testChannel=-1;
     public static bool reverse;
+    public static RearBalance balance=new RearBalance();
+    public static string balanceError="";
+    static RearTrim rear;
+    public static void ApplyBalance(RearBalance value){
+        balance=value;
+        SyncBalance(mode);
+    }
+    static void SyncBalance(int m){
+        balanceError="";
+        if(!active)return;
+        if(rear==null)rear=new RearTrim(Get,Num,()=>{
+            if(VBVMR_IsParametersDirty()<0)throw new Exception("Banana 连接中断");
+        });
+        try{rear.Apply(m,balance);}
+        catch(Exception ex){balanceError=ex.Message;}
+    }
     // Only the three modes with a dedicated sub feed have an adjustable crossover.
     static readonly bool[] crossovers={false,false,true};
     public static bool SplitEnabled(int m){return m>=1&&m<=3&&crossovers[m-1];}
@@ -186,6 +202,7 @@ class Mix : Route {
         Unroute();
         EnsureOutputs(m);
         ConfigureWdm(m);
+        SyncBalance(m);
         string value=Snapshot(m);
         Native.Connect(value,m);
         applied=value;mode=m;
@@ -243,7 +260,7 @@ class Mix : Route {
                     try{
                         if(configured){restored=RestoreSession();configured=false;}
                         if(owned){VBVMR_SetParameterFloat("Command.Shutdown",1);Thread.Sleep(400);owned=false;}
-                    }finally{VBVMR_Logout();logged=false;Release();}
+                    }finally{rear=null;balanceError="";VBVMR_Logout();logged=false;Release();}
                 }
                 if(fmt){Apply(File.ReadAllBytes("previous.d"),File.ReadAllBytes("previous.m"));fmt=false;}
                 if(!restored)throw new Exception("未确认 Banana 会话恢复，原设置保存在 Session.xml");

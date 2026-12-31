@@ -15,5 +15,6 @@
 /docs/*
 !/docs/panel.png
 !/docs/about.png
+!/docs/balance.png
 # Machine-specific endpoints and other private overrides.
 *.local.*
