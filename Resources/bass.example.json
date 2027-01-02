@@ -1,0 +1,9 @@
+{
+  "trimDB": null,
+  "crossover": 80,
+  "polarityInverted": false,
+  "delayMs": 0,
+  "lfeDB": 0,
+  "bassDB": 0,
+  "filters": []
+}

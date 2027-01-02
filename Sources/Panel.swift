@@ -1,0 +1,268 @@
+import SwiftUI
+import AppKit
+
+private let accent = Color(red:0.38, green:0.87, blue:0.76)
+private let warm = Color(red:0.98,green:0.76,blue:0.40)
+private let faint = Color.white.opacity(0.55)
+private let hairline = Color.white.opacity(0.10)
+private let base = Color(red:0.075,green:0.086,blue:0.105)
+private let label = ["L","R","C","SUB","Ls","Rs"]
+private let trims = ["−6.25","−7.65","−28.30","—","−15.10","−14.90"]
+private let room = (try? JSONDecoder().decode([String:[[Double]]].self, from:Data(contentsOf:Assets.filters))) ?? [:]
+private struct EQSlot: View {
+    let speaker: String
+    let on: Bool
+    let enabled: Bool
+    let bands: [[Double]]
+    private final class Disclosure: ObservableObject { @Published var visible = false }
+    @StateObject private var popover = Disclosure()
+    var body: some View {
+        Button { popover.visible.toggle() } label: {
+            HStack(spacing:4) {
+                Text(!on ? "关闭" : !enabled ? "旁通" : bands.isEmpty ? "—" : "\(bands.count) 段")
+                if on && !bands.isEmpty { Image(systemName:"chevron.right").font(.system(size:9)) }
+            }.foregroundColor(on && enabled ? accent:faint).frame(width:64,alignment:.trailing)
+        }.buttonStyle(.plain).disabled(!on || bands.isEmpty)
+         .help("查看该音箱的校正参数")
+         .popover(isPresented:$popover.visible,arrowEdge:.trailing) {
+             VStack(alignment:.leading,spacing:10) {
+                 Text(speaker + "   ·   参数均衡").font(.headline)
+                 Grid(alignment:.trailing,horizontalSpacing:25,verticalSpacing:9) {
+                     GridRow { Text("频率 Hz"); Text("Q"); Text("增益 dB") }.foregroundColor(.secondary)
+                     ForEach(bands.indices,id:\.self) { k in
+                         let b = bands[k]
+                         if b.count == 3 {
+                             GridRow { Text(String(format:"%.1f",b[0])); Text(db(b[1])); Text(db(b[2])).foregroundColor(accent) }
+                         }
+                     }
+                 }.monospacedDigit()
+             }.padding(20).preferredColorScheme(.dark)
+         }
+    }
+}
+private func db(_ d: Double) -> String { String(format:"%.2f",d).replacingOccurrences(of:"-",with:"−") }
+
+private struct ChannelMap: View {
+    let p: Profile
+    var body: some View {
+        GeometryReader { box in
+            let w = box.size.width, h = box.size.height
+            let origin = CGPoint(x:w*0.5,y:h*0.6)
+            let xy: [CGPoint] = [CGPoint(x:w*0.19,y:h*0.25),CGPoint(x:w*0.81,y:h*0.25),
+                                 CGPoint(x:w*0.5,y:h*0.17),CGPoint(x:w*0.84,y:h*0.56),
+                                 CGPoint(x:w*0.21,y:h*0.82),CGPoint(x:w*0.79,y:h*0.82)]
+            ZStack {
+                ForEach([0.46,0.84,1.23], id:\.self) { ratio in
+                    Circle().stroke(hairline,style:StrokeStyle(lineWidth:0.8,dash:[3,5]))
+                        .frame(width:h*ratio,height:h*ratio).position(origin)
+                }
+                ForEach(0..<6,id:\.self) { i in
+                    let on = p.mode.outputs.contains(i+1)
+                    let color = on ? (i == 3 && p.bass.trimDB == nil ? warm : accent) : Color.white.opacity(0.28)
+                    Path { line in line.move(to:origin); line.addLine(to:xy[i]) }
+                        .stroke(color.opacity(on ? 0.5 : 0.28),style:StrokeStyle(lineWidth:1.3,dash:on ? []:[3,5]))
+                    HStack(spacing:6) {
+                        Image(systemName:i == 3 ? "circle.circle.fill":"hifispeaker.fill")
+                        Text(label[i]).font(.system(size:14,weight:.bold,design:.rounded))
+                    }.frame(width:75,height:36)
+                        .foregroundColor(color)
+                        .background(base.overlay(color.opacity(0.055)))
+                        .overlay(RoundedRectangle(cornerRadius:9).stroke(color.opacity(0.65)))
+                        .background(color.opacity(0.10)).clipShape(RoundedRectangle(cornerRadius:9)).position(xy[i])
+                }
+                Image(systemName:"person.fill").font(.system(size:18))
+                    .frame(width:38,height:38).foregroundColor(.white)
+                    .background(Circle().fill(Color(white:0.20))).position(origin)
+            }
+        }.background(Color.black.opacity(0.13)).clipShape(RoundedRectangle(cornerRadius:14))
+        .overlay(RoundedRectangle(cornerRadius:14).stroke(hairline))
+    }
+}
+
+struct Panel: View {
+    @ObservedObject var session: Session
+    private var profile: Profile { session.profile }
+    private var mode: Mode { profile.mode }
+    private var bass: Bass { profile.bass }
+    private var routing: String {
+        switch mode {
+        case .stereo: return "仅输出左右主箱。多声道的中置、环绕折入左右，省略 LFE。"
+        case .five: return "五只音箱独立全频输出，省略 LFE。双声道素材保留原声。"
+        case .surround51: return "五路独立输出。独立 LFE 限带 120 Hz，低频管理可选。"
+        case .phantom41: return "中置以 −3.01 dB 分别送往左右，保留环绕与 LFE。"
+        case .stereo21: return "左右主箱高通，低频合并送 T10。独立 LFE 单独限带。"
+        case .rear: return profile.surroundFeed ? "将立体声或多声道缩混送到两只环绕箱。" : "只监听输入 5 / 6。双声道素材在此设置下静音。"
+        }
+    }
+    var body: some View {
+        HStack(spacing:0) {
+            sidebar
+            Rectangle().fill(hairline).frame(width:1)
+            VStack(alignment:.leading,spacing:17) {
+                header
+                HStack(spacing:18) {
+                    ChannelMap(p:profile)
+                    outputTable
+                }.frame(height:252)
+                options
+                if mode == .stereo || mode == .stereo21 || mode == .phantom41 || (mode == .rear && profile.surroundFeed) || (mode.usesSub && (profile.manageBass || bass.lfeDB > 0)) {
+                    Label("多路相加可能削波。播放高电平素材前请留出余量，缩混时可先选 −9 dB。",systemImage:"info.circle")
+                        .font(.system(size:12)).foregroundColor(faint)
+                }
+                Spacer(minLength:0)
+                footer
+            }.padding(24)
+        }.frame(width:980,height:636).background(base)
+            .preferredColorScheme(.dark).foregroundColor(.white).tint(accent)
+    }
+    private var sidebar: some View {
+        VStack(alignment:.leading, spacing:7) {
+            HStack(spacing:10) {
+                Image(systemName:"waveform").font(.system(size:24,weight:.semibold)).foregroundColor(accent)
+                VStack(alignment:.leading,spacing:2) {
+                    Text("Audio Model").font(.system(size:18,weight:.bold))
+                    Text("SWITCH  PRO").font(.system(size:11,weight:.bold)).tracking(2.3).foregroundColor(accent)
+                }
+            }.padding(.leading,9).padding(.vertical,14)
+            Text("监听模式").foregroundColor(faint).padding(.top,12).padding(.leading,10).padding(.bottom,4)
+            ForEach(Mode.allCases) { m in
+                let selected = mode == m
+                Button {session.select(m)} label: {
+                    HStack(spacing:9) {
+                        Text(m.tag).font(.system(size:m == .rear ? 14:17,weight:.semibold,design:.rounded)).frame(width:46,alignment:.leading)
+                        Text(m.title).font(.system(size:14,weight:.medium))
+                        Spacer()
+                        Text("\(m.index+1)").font(.system(size:12,design:.monospaced))
+                            .frame(width:19,height:21).background(RoundedRectangle(cornerRadius:4).stroke(Color.white.opacity(0.2)))
+                    }.padding(.horizontal,11).frame(height:45)
+                        .foregroundColor(selected ? accent : Color.white.opacity(0.82))
+                        .background(RoundedRectangle(cornerRadius:9).fill(selected ? accent.opacity(0.13):Color.clear))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain).keyboardShortcut(KeyEquivalent(Character(String(m.index+1))),modifiers:[])
+                    .disabled(session.busy)
+            }
+            Spacer()
+            VStack(alignment:.leading,spacing:11) {
+                Text("设备").foregroundColor(faint)
+                device("UMC1820",session.status.interfaceOK)
+                device("BlackHole 16ch",session.status.loopbackOK)
+                HStack {
+                    Image(systemName:"slider.horizontal.3")
+                    Text("48 kHz  ·  5.1 PCM")
+                }.foregroundColor(faint)
+            }.padding(.leading,10).padding(.bottom,12)
+        }.padding(16).frame(width:238).background(Color.white.opacity(0.033))
+    }
+    private func device(_ title:String,_ ok:Bool) -> some View {
+        HStack {
+            Circle().fill(ok ? accent:warm).frame(width:7,height:7)
+            Text(title).font(.system(size:14,weight:.medium))
+            Spacer()
+            Text(ok ? "就绪":"待配置").foregroundColor(ok ? faint:warm).font(.system(size:12))
+        }.padding(.trailing,8)
+    }
+    private var header: some View {
+        VStack(alignment:.leading,spacing:9) {
+            HStack {
+                Text(mode.tag).foregroundColor(accent).font(.system(size:29,weight:.bold,design:.rounded))
+                Text(mode.title).font(.system(size:24,weight:.bold))
+                Spacer()
+                Text("房间 EQ").font(.system(size:14,weight:.semibold))
+                Toggle("房间 EQ",isOn:Binding(get:{profile.eq},set:{_ in session.toggleEQ()}))
+                    .labelsHidden().toggleStyle(.switch).disabled(session.busy)
+            }
+            Text(routing).foregroundColor(Color.white.opacity(0.74)).font(.system(size:14))
+        }
+    }
+    private var outputTable: some View {
+        VStack(spacing:0) {
+            HStack {
+                Text("输出").frame(width:78,alignment:.leading)
+                Spacer()
+                Text("系统 dB").frame(width:78,alignment:.trailing)
+                Text("EQ").frame(width:64,alignment:.trailing)
+            }.foregroundColor(faint).font(.system(size:12,weight:.medium)).frame(height:29)
+            ForEach(0..<6,id:\.self) { i in
+                let on = mode.outputs.contains(i+1)
+                let entries = i == 3 ? bass.filters : (room[["L","R","C","SUB","BL","BR"][i]] ?? [])
+                Rectangle().fill(hairline).frame(height:1)
+                HStack(spacing:8) {
+                    Text("0\(i+1)").foregroundColor(faint).font(.system(size:12,design:.monospaced))
+                    Text(label[i]).fontWeight(.semibold)
+                    Spacer()
+                    Text(i == 3 ? (bass.trimDB.map(db) ?? "待测"):trims[i]).monospacedDigit()
+                    EQSlot(speaker: label[i],on:on,enabled:profile.eq,bands:entries)
+                }.font(.system(size:14)).frame(height:36).opacity(on ? 1:0.5)
+            }
+        }.frame(width:249)
+    }
+    private var options: some View {
+        VStack(alignment:.leading,spacing:14) {
+            HStack {
+                Text("监听电平").fontWeight(.medium)
+                Picker("监听电平", selection:Binding(get:{profile.levelDB},set:{v in session.change{$0.levelDB=v}})) {
+                    ForEach([0.0,-3,-6,-9,-12,-20],id:\.self) { v in Text("\(Int(v)) dB").tag(v) }
+                }.labelsHidden().frame(width:92)
+                Spacer()
+                if mode == .rear {
+                    Picker("信号源",selection:Binding(get:{profile.surroundFeed},set:{v in session.change{$0.surroundFeed=v}})){
+                        Text("独听 Ls / Rs").tag(false)
+                        Text("立体声缩混").tag(true)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:233)
+                } else if mode == .phantom41 || mode == .surround51 {
+                    Toggle("主箱低频管理",isOn:Binding(get:{profile.manageBass},set:{v in session.change{$0.manageBass=v}}))
+                } else if mode == .stereo21 {
+                    Text("Linkwitz–Riley  ·  24 dB/oct").foregroundColor(faint)
+                } else {
+                    Text("主声道全频  ·  低音炮关闭").foregroundColor(faint)
+                }
+            }
+            HStack {
+                if mode.usesSub {
+                    if profile.manageBass || mode == .stereo21 {
+                        Text("\(Int(bass.crossover)) Hz\(bass.trimDB == nil ? " 候选":"")  ·  重定向 \(db(bass.bassDB)) dB  ·")
+                    }
+                    Text("LFE \(db(bass.lfeDB)) dB  ·  \(bass.polarityInverted ? "反相":"正相")  ·  \(db(bass.delayMs)) ms")
+                } else {
+                    Text("系统默认输出    \(session.status.defaultName)")
+                }
+                Spacer()
+                Text(bass.trimDB == nil ? "T10 未校准":"T10 已导入").foregroundColor(bass.trimDB == nil ? warm:accent)
+            }.foregroundColor(faint)
+        }.font(.system(size:13)).padding(15).background(RoundedRectangle(cornerRadius:12).fill(Color.white.opacity(0.04))).disabled(session.busy)
+    }
+    private var footer: some View {
+        VStack(alignment:.leading,spacing:13) {
+            HStack(spacing:10) {
+                Text(session.busy ? "切换中":session.running ? "监听中":"预览")
+                    .font(.system(size:13,weight:.bold))
+                    .foregroundColor(session.running ? accent:.white).padding(.horizontal,10).padding(.vertical,5)
+                    .background(Capsule().fill(Color.white.opacity(0.09)))
+                Text(session.message ?? session.hint)
+                    .font(.system(size:13)).foregroundColor(session.message != nil || session.locked ? warm:Color.white.opacity(0.74))
+                    .lineLimit(2).help(session.message ?? session.hint)
+                Spacer()
+            }.frame(height:37)
+            HStack(spacing:12) {
+                Button("导入 T10 校准…"){session.loadCalibration()}.disabled(session.running || session.busy)
+                Button("导出路由…"){session.exportConfig()}.disabled(session.locked || session.busy)
+                if !session.status.loopbackOK {
+                    Button("配置设备…") { Self.setup() }
+                }
+                Spacer()
+                Button { if session.running {session.stop()} else {session.start()} } label:{
+                    Label(session.running ? "断开并恢复":"接入监听",systemImage:"power")
+                        .font(.system(size:14,weight:.bold)).padding(.horizontal,13).frame(height:35)
+                        .foregroundColor(base).background(RoundedRectangle(cornerRadius:9).fill(session.running ? warm:accent))
+                }.buttonStyle(.plain).disabled(session.busy || (!session.running && !session.ready))
+            }.controlSize(.large)
+        }
+    }
+    static func setup() {
+        let dir = Bundle.main.bundleURL.deletingLastPathComponent()
+        let pkg = dir.appendingPathComponent("BlackHole16ch-0.7.1.pkg")
+        if FileManager.default.fileExists(atPath:pkg.path) && !Hardware.inspect().loopbackOK && Hardware.inspect().detail.contains("未找到 BlackHole") {
+            NSWorkspace.shared.activateFileViewerSelecting([pkg])
+        } else { NSWorkspace.shared.open(URL(fileURLWithPath:"/System/Applications/Utilities/Audio MIDI Setup.app")) }
+    }
+}
