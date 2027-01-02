@@ -29,6 +29,6 @@ python3 Scripts/channel_check.py ../calibration_5ch/data/Pink_Spkr_-20_dBFS_48k_
 
 ## 1.1 版 7/8 路回归
 
-使用同一 CBI 六声道解码文件、−12 dB 监听电平与原 T10 参数，离线渲染全部七个模式，分别开启和关闭 EQ。14 项输出均匹配端口白名单，9–20 路保持静音。REC 仅 3/4 有信号，音箱模式 3/4 均为数字零。默认耳机曲线平直，REC 两组输出一致。另用独立的左右耳滤波器进行脉冲响应测试。数据位于 Local/CBI-routing-78.csv。
+使用同一 CBI 六声道解码文件、−12 dB 监听电平与原 T10 参数，离线渲染全部七个模式，分别开启和关闭 EQ。14 项输出均匹配端口白名单，9–20 路保持静音。REC 仅 3/4 有信号，音箱模式 3/4 均为数字零。1.1.1 起 REC 固定关闭 EQ，左右耳脉冲测试验证强制请求 EQ 和关闭 EQ 的输出一致。数据位于 Local/CBI-routing-78.csv。
 
 新测试片 Local/AMS-Channel-Check-78.mp4 保留标准 PCM 声道顺序，画面标注 UMC1820 的物理端口。只在完成新接线及 MIDI 布局后使用。换线前的旧视频仍在 Local 目录。

@@ -39,11 +39,6 @@ struct Bass: Codable, Equatable {
     var outputChannel: Int? = nil
     var ready: Bool { outputChannel == Wiring.sub && trimDB != nil }
 }
-struct HeadphoneEQ: Codable, Equatable {
-    var left: [[Double]] = []
-    var right: [[Double]] = []
-    var isFlat: Bool { left.isEmpty && right.isEmpty }
-}
 struct Profile: Codable, Equatable {
     var mode: Mode = .five
     var eq = true
@@ -51,5 +46,4 @@ struct Profile: Codable, Equatable {
     var surroundFeed = false
     var levelDB: Double = 0
     var manageBass = false
-    var headphones = HeadphoneEQ()
 }

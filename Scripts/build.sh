@@ -20,7 +20,7 @@ mkdir -p "$bundle/MacOS" "$bundle/Resources"
 "${sw[@]}" Sources/*.swift -o .build/AudioModelSwitchPro
 cp .build/AudioModelSwitchPro "$bundle/MacOS/"
 cp "$bin" "$bundle/Resources/camilladsp"
-cp Resources/{filters.json,bass.example.json,T10-measured.json,headphones.flat.json} "$bundle/Resources/"
+cp Resources/{filters.json,bass.example.json,T10-measured.json} "$bundle/Resources/"
 cp Resources/Info.plist "$bundle/"
 if [[ "${REBUILD_ICON:-0}" == "1" ]]; then
   "${sw[@]}" Scripts/icon.swift -o .build/icon

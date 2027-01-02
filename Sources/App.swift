@@ -61,7 +61,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.state = mode == session.profile.mode ? .on:.off
         }
         menu.addItem(.separator())
-        add(session.profile.mode == .recording ? "耳机校正 EQ" : "校正 EQ",#selector(toggleEQ),!session.busy).state = session.profile.eq ? .on:.off
+        add(session.profile.mode == .recording ? "耳机 EQ 已关闭" : "校正 EQ",#selector(toggleEQ),!session.busy && session.profile.mode != .recording).state = session.profile.eq ? .on:.off
         if session.running {
             add("断开并恢复默认输出",#selector(stop))
         } else {
@@ -114,7 +114,7 @@ struct Launcher {
                     _ = try DSP.config(Profile(mode:mode,eq:eq,bass:Assets.migratedBass()),filtersURL:Assets.filters)
                 }
             }
-            print("7 modes × EQ on/off. Packaged room filters valid.")
+            print("6 speaker modes with switchable EQ and REC with fixed EQ bypass. Packaged room filters valid.")
             return
         }
         if args.first == "--preview", args.count == 2 {

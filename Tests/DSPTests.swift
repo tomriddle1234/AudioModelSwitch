@@ -151,12 +151,12 @@ import Foundation
         var rec = Profile(mode:.recording,eq:true)
         let flat = try render(rec,0)
         close(magnitude(impulse(flat,2),91),1,"REC ignores room EQ")
-        rec.headphones = HeadphoneEQ(left:[[123,1,-4]],right:[[640,2,-6]])
-        close(magnitude(impulse(try render(rec,0),2),123),pow(10,-4.0/20),"phones L")
-        close(magnitude(impulse(try render(rec,1),3),640),pow(10,-6.0/20),"phones R")
+        let right = try render(rec,1)
+        close(magnitude(impulse(right,3),77),1,"REC right ignores room EQ")
         rec.eq = false
         let dryPhones = try render(rec,0)
-        precondition(dryPhones == flat)
+        let dryRight = try render(rec,1)
+        precondition(dryPhones == flat && dryRight == right)
         var source = try JSONDecoder().decode(Bass.self,from:Data(contentsOf:URL(fileURLWithPath:"Resources/T10-measured.json")))
         precondition(!source.ready)
         source.outputChannel = 8

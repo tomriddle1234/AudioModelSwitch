@@ -85,7 +85,7 @@ struct Panel: View {
     private var mode: Mode { profile.mode }
     private var bass: Bass { profile.bass }
     private var recording: Bool { mode == .recording }
-    private var eqName: String { recording ? "耳机校正 EQ" : "校正 EQ" }
+    private let eqName = "校正 EQ"
     private var routing: String {
         switch mode {
         case .recording: return "UMC1820 录音输入保持独立。DAW 返听送 BlackHole 1/2，耳机监听省略 LFE。"
@@ -176,17 +176,24 @@ struct Panel: View {
                 Text(mode.tag).foregroundColor(accent).font(.system(size:29,weight:.bold,design:.rounded))
                 Text(mode.title).font(.system(size:24,weight:.bold))
                 Spacer()
-                HStack(spacing:10) {
-                    Image(systemName:"slider.horizontal.3")
-                    Text(eqName).font(.system(size:16,weight:.semibold))
-                    Text(profile.eq ? "已开启" : "已关闭").font(.system(size:14,weight:.medium))
-                        .foregroundColor(profile.eq ? accent : warm)
-                    Toggle(eqName,isOn:Binding(get:{profile.eq},set:{ value in
-                        if value != session.profile.eq { session.toggleEQ() }
-                    })).labelsHidden().toggleStyle(.switch).disabled(session.busy)
-                }.padding(.horizontal,14).padding(.vertical,8)
-                    .background(RoundedRectangle(cornerRadius:12).fill((profile.eq ? accent : warm).opacity(0.10)))
-                    .help(recording ? "仅处理耳机返听，未导入时保持平直" : "按模式单独记忆。关闭后保留分频、延时和保护。")
+                if recording {
+                    Label("耳机 EQ 已关闭", systemImage:"lock.fill")
+                        .font(.system(size:15,weight:.medium)).foregroundColor(.white.opacity(0.8))
+                        .padding(.horizontal,14).padding(.vertical,10)
+                        .background(RoundedRectangle(cornerRadius:12).fill(Color.white.opacity(0.065)))
+                } else {
+                    HStack(spacing:10) {
+                        Image(systemName:"slider.horizontal.3")
+                        Text(eqName).font(.system(size:16,weight:.semibold))
+                        Text(profile.eq ? "已开启" : "已关闭").font(.system(size:14,weight:.medium))
+                            .foregroundColor(profile.eq ? accent : warm)
+                        Toggle(eqName,isOn:Binding(get:{profile.eq},set:{ value in
+                            if value != session.profile.eq { session.toggleEQ() }
+                        })).labelsHidden().toggleStyle(.switch).disabled(session.busy)
+                    }.padding(.horizontal,14).padding(.vertical,8)
+                        .background(RoundedRectangle(cornerRadius:12).fill((profile.eq ? accent : warm).opacity(0.10)))
+                        .help("按模式单独记忆。关闭后保留分频、延时和保护。")
+                }
             }
             Text(routing).foregroundColor(Color.white.opacity(0.74)).font(.system(size:14))
         }
@@ -202,18 +209,16 @@ struct Panel: View {
             VStack(alignment:.leading,spacing:17) {
                 Text("耳机输出").font(.headline)
                 ForEach(0..<2,id:\.self) { i in
-                    let bands = i == 0 ? profile.headphones.left : profile.headphones.right
                     Divider()
                     HStack {
                         Text(i == 0 ? "03    左耳 L" : "04    右耳 R")
                         Spacer()
-                        EQSlot(speaker:i == 0 ? "左耳" : "右耳",on:true,enabled:profile.eq,bands:bands)
+                        Text(db(profile.levelDB) + " dB").monospacedDigit().foregroundColor(accent)
                     }
                 }
                 Divider()
-                Text(!profile.eq ? "校正旁通" : profile.headphones.isFlat ? "平直 · 未设置耳机滤波" : "耳机专用参数已启用")
-                    .foregroundColor(profile.eq ? accent : warm)
-                Text("音箱的房间 EQ 不送入耳机").font(.callout).foregroundColor(faint)
+                Text("耳机电平独立保存").foregroundColor(accent)
+                Text("返听保留输出限幅保护").font(.callout).foregroundColor(faint)
             }.padding(.horizontal,8).frame(width:249)
         }
     }
@@ -281,7 +286,7 @@ struct Panel: View {
                 }
                 Spacer()
                 if recording {
-                    Text("耳机电平独立保存").foregroundColor(accent)
+                    Text("仅输出至 3 / 4").foregroundColor(accent)
                 } else {
                     Text(!bass.ready ? "T10 · 8 路待确认" : session.prefs.bass == Assets.migratedPreview ? "T10 · 沿用原测量" : "T10 · 已导入")
                         .foregroundColor(bass.ready ? accent:warm)
@@ -302,12 +307,7 @@ struct Panel: View {
                 Spacer()
             }.frame(height:37)
             HStack(spacing:12) {
-                if recording {
-                    Button("导入耳机 EQ…"){session.loadHeadphones()}.disabled(session.running || session.busy)
-                    if !profile.headphones.isFlat {
-                        Button("恢复平直"){session.change{$0.headphones = nil}}.disabled(session.running || session.busy)
-                    }
-                } else {
+                if !recording {
                     if !bass.ready {
                         Button("核对 7/8 接线"){session.useMeasuredBass()}.disabled(session.running || session.busy)
                     }

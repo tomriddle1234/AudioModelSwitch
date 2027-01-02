@@ -19,11 +19,6 @@ enum Assets {
         b.outputChannel = Wiring.sub
         return try calibration(from:JSONEncoder().encode(b))
     }
-    static func headphoneEQ(from data: Data) throws -> HeadphoneEQ {
-        let eq = try JSONDecoder().decode(HeadphoneEQ.self,from:data)
-        _ = try DSP.config(Profile(mode:.recording, headphones:eq), filtersURL:filters)
-        return eq
-    }
     static let executable = root.appendingPathComponent("camilladsp")
     static let workspace = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("AudioModelSwitchPro", isDirectory: true)

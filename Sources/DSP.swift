@@ -97,12 +97,10 @@ enum DSP {
         if mode.usesSub && bass.delayMs > 0 {
             apply([port(3)], "SubDelay", "Delay", ["delay": bass.delayMs, "unit": "ms", "subsample": true])
         }
-        if profile.eq {
-            let room = mode == .recording
-                ? ["HP_L":profile.headphones.left, "HP_R":profile.headphones.right]
-                : try JSONDecoder().decode([String: [[Double]]].self, from: Data(contentsOf: filtersURL))
+        if profile.eq && mode != .recording {
+            let room = try JSONDecoder().decode([String: [[Double]]].self, from: Data(contentsOf: filtersURL))
             for i in active {
-                let key = mode == .recording ? ["HP_L","HP_R"][i] : ["L","R","C","Sub","BL","BR"][i]
+                let key = ["L","R","C","Sub","BL","BR"][i]
                 guard let entries = i == 3 ? bass.filters : room[key], entries.count <= 32 else {
                     throw StudioError.message("缺少或无法识别 \(key) 的校准数据。")
                 }

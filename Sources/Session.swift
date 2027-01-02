@@ -10,13 +10,11 @@ struct Preferences: Codable {
     var manageBass = false
     var levelDB: Double = 0
     var phonesDB: Double? = nil
-    var headphones: HeadphoneEQ? = nil
     var upstreamLFE: Bool? = nil
     var selectedBass: Bass { bass.ready ? bass : Assets.measured }
     var profile: Profile {
         if mode == .recording {
-            return Profile(mode: mode, eq: !bypass.contains(mode), levelDB: phonesDB ?? -12,
-                           headphones: headphones ?? HeadphoneEQ())
+            return Profile(mode: mode, eq: false, levelDB: phonesDB ?? -12)
         }
         var b = selectedBass
         if mode.usesSub && upstreamLFE == true { b.lfeDB = max(-60, b.lfeDB - 10) }
@@ -111,6 +109,7 @@ final class Session: ObservableObject {
     }
     func select(_ mode: Mode) { change { $0.mode = mode } }
     func toggleEQ() {
+        guard profile.mode != .recording else { return }
         change { p in
             if p.bypass.contains(p.mode) { p.bypass.remove(p.mode) }
             else { p.bypass.insert(p.mode) }
@@ -180,19 +179,6 @@ final class Session: ObservableObject {
             change { $0.bass = b; $0.levelDB = min(-12, $0.levelDB) }
             message = "已绑定到 8 路。请低电平核对新接线，尚未复测。"
         } catch { message = error.localizedDescription }
-    }
-    func loadHeadphones() {
-        guard !busy, !running else { return }
-        let open = NSOpenPanel()
-        open.title = "导入耳机 EQ · JSON"
-        open.allowedContentTypes = [.json]
-        if open.runModal() == .OK, let url = open.url {
-            do {
-                let eq = try Assets.headphoneEQ(from: Data(contentsOf:url))
-                change { $0.headphones = eq }
-                message = "耳机 EQ 已导入，仅用于 REC 监听。"
-            } catch { message = "导入失败。" + error.localizedDescription }
-        }
     }
     func loadCalibration() {
         guard !busy, !running else { return }
