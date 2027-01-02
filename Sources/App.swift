@@ -31,7 +31,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.item.button?.toolTip = profile.map{ "监听中 · " + $0.mode.title } ?? "监听未接入"
         }.store(in:&observers)
 
-        panel = NSWindow(contentRect:NSRect(x:0,y:0,width:980,height:636),
+        panel = NSWindow(contentRect:NSRect(x:0,y:0,width:Panel.width,height:Panel.height),
                          styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
         panel.title = name
         panel.isReleasedWhenClosed = false
@@ -121,16 +121,18 @@ struct Launcher {
             let _ = NSApplication.shared
             let model = Session(preview:true)
             try FileManager.default.createDirectory(atPath:args[1],withIntermediateDirectories:true)
-            for mode in Mode.allCases {
+            for (index,mode) in (Mode.allCases + [.stereo21]).enumerated() {
                 model.select(mode)
+                let dryPreview = index == Mode.allCases.count
+                if dryPreview { model.toggleEQ() }
                 let content = NSHostingView(rootView:Panel(session:model))
-                content.frame = NSRect(x:0,y:0,width:980,height:636)
+                content.frame = NSRect(x:0,y:0,width:Panel.width,height:Panel.height)
                 content.appearance = NSAppearance(named:.darkAqua)
                 content.layoutSubtreeIfNeeded()
                 guard let bitmap = content.bitmapImageRepForCachingDisplay(in:content.bounds) else {exit(2)}
                 content.cacheDisplay(in:content.bounds,to:bitmap)
                 guard let png = bitmap.representation(using:.png,properties:[:]) else {exit(3)}
-                try png.write(to:URL(fileURLWithPath:args[1]).appendingPathComponent(mode.rawValue+".png"))
+                try png.write(to:URL(fileURLWithPath:args[1]).appendingPathComponent(mode.rawValue + (dryPreview ? "-dry.png" : ".png")))
             }
             return
         }

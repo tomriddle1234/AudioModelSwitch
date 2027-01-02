@@ -80,6 +80,8 @@ private struct ChannelMap: View {
 }
 
 struct Panel: View {
+    static let width: CGFloat = 1080
+    static let height: CGFloat = 666
     @ObservedObject var session: Session
     private var profile: Profile { session.profile }
     private var mode: Mode { profile.mode }
@@ -110,6 +112,12 @@ struct Panel: View {
                         outputTable
                     }
                 }.frame(height:252)
+                if !recording {
+                    HStack(spacing:6) {
+                        Image(systemName:"info.circle")
+                        Text("REW  ·  −20 dBFS  ·  逐箱校准记录，非实时读数。中置与 T10 沿用原 3/4 路，SUB 仅测独立 LFE。")
+                    }.font(.system(size:12)).foregroundColor(Color.white.opacity(0.68))
+                }
                 options
                 if mode == .recording {
                     Label("PHONES 选 3/4，MIX 拧到 PB。硬件直通可绕过静音，切回音箱前请先关麦克风返听。",systemImage:"exclamationmark.triangle")
@@ -121,7 +129,7 @@ struct Panel: View {
                 Spacer(minLength:0)
                 footer
             }.padding(24)
-        }.frame(width:980,height:636).background(base)
+        }.frame(width:Self.width,height:Self.height).background(base)
             .preferredColorScheme(.dark).foregroundColor(.white).tint(accent)
     }
     private var sidebar: some View {
@@ -222,27 +230,54 @@ struct Panel: View {
             }.padding(.horizontal,8).frame(width:249)
         }
     }
+    private func splCell(_ bus: Int?, eq: Bool) -> some View {
+        let selected = eq == profile.eq
+        let color = eq ? accent : warm
+        let value = bus.flatMap { Assets.spl?.reading($0,eq:eq) }
+        let title = eq ? "EQ 开" : "EQ 关"
+        let caption = bus == nil ? title : (value.map(db) ?? "未测")
+        return Text(caption)
+            .font(.system(size:bus == nil ? 13 : 14,weight:selected ? .semibold : .regular))
+            .monospacedDigit().foregroundColor(selected ? color : Color.white.opacity(0.73))
+            .frame(width:72,height:31)
+            .background(selected ? color.opacity(0.095) : .clear)
+            .accessibilityLabel(bus == nil ? title : "\(title) \(caption)" + (value == nil ? "" : " dB(C)"))
+    }
     private var outputTable: some View {
         VStack(spacing:0) {
-            HStack {
-                Text("输出").frame(width:78,alignment:.leading)
+            HStack(spacing:7) {
+                Text("工作听音位 实测声压").font(.system(size:16,weight:.semibold))
+                Text("dB(C) 慢档").font(.system(size:12)).foregroundColor(faint)
                 Spacer()
-                Text("目标 dB").frame(width:78,alignment:.trailing)
-                Text("EQ").frame(width:64,alignment:.trailing)
-            }.foregroundColor(faint).font(.system(size:12,weight:.medium)).frame(height:29)
+                Text(Assets.spl?.date ?? "记录缺失").font(.system(size:12)).foregroundColor(faint)
+            }.frame(height:28).padding(.bottom,2)
+            HStack(spacing:6) {
+                Text("输出").frame(width:73,alignment:.leading)
+                Text("衰减 dB").frame(width:69,alignment:.trailing)
+                Spacer(minLength:2)
+                splCell(nil,eq:true)
+                splCell(nil,eq:false)
+                Text("滤波").frame(width:64,alignment:.trailing)
+            }.foregroundColor(faint).font(.system(size:12,weight:.medium))
             ForEach(0..<6,id:\.self) { i in
-                let on = mode != .recording && mode.buses.contains(i+1)
+                let on = mode.buses.contains(i+1)
                 let entries = i == 3 ? bass.filters : (room[["L","R","C","SUB","BL","BR"][i]] ?? [])
                 Rectangle().fill(hairline).frame(height:1)
-                HStack(spacing:8) {
-                    Text("0\(Wiring.speakers[i])").foregroundColor(faint).font(.system(size:12,design:.monospaced))
-                    Text(label[i]).fontWeight(.semibold)
-                    Spacer()
-                    Text(i == 3 ? (bass.trimDB.map(db) ?? "待测"):trims[i]).monospacedDigit()
+                HStack(spacing:6) {
+                    HStack(spacing:7) {
+                        Text("0\(Wiring.speakers[i])").foregroundColor(faint).font(.system(size:12,design:.monospaced))
+                        Text(label[i]).fontWeight(.semibold)
+                    }.frame(width:73,alignment:.leading)
+                    Text(i == 3 ? (bass.trimDB.map(db) ?? "待测"):trims[i])
+                        .monospacedDigit().frame(width:69,alignment:.trailing)
+                    Spacer(minLength:2)
+                    splCell(i,eq:true)
+                    splCell(i,eq:false)
                     EQSlot(speaker: label[i],on:on,enabled:profile.eq,bands:entries)
-                }.font(.system(size:14)).frame(height:36).opacity(on ? 1:0.5)
+                }.font(.system(size:14)).opacity(on ? 1:0.62)
             }
-        }.frame(width:249)
+        }.frame(width:390)
+        .help("ECM8000 原工作位相对读数，未独立标定。主箱、中置和环绕用 Speaker Cal，T10 用 Sub Cal。各列按当时电平记录，不随音量或配置变化。")
     }
     private var options: some View {
         VStack(alignment:.leading,spacing:14) {

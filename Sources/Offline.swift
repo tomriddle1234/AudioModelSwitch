@@ -3,6 +3,12 @@ import Foundation
 /// This path only uses in-memory session state and the pinned engine's file backends.
 enum Offline {
     static func test() throws {
+        guard let spl = Assets.spl else { throw StudioError.message("缺少工作听音位实测声压记录") }
+        let wet: [Double?] = [81.657,81.597,81.557,86.75,81.518,81.618]
+        let dry: [Double?] = [82.508,82.397,82.556,nil,82.432,82.37]
+        for i in 0..<6 {
+            precondition(spl.reading(i,eq:true) == wet[i] && spl.reading(i,eq:false) == dry[i])
+        }
         let session = Session(preview:true)
         for m in Mode.allCases {
             session.select(m)

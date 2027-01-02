@@ -23,6 +23,19 @@ enum Mode: String, CaseIterable, Codable, Identifiable {
     // One-based BlackHole buses in standard 5.1 order.
     var buses: [Int] { [[1,2],[1,2],[1,2,3,5,6],[1,2,3,4,5,6],[1,2,4,5,6],[1,2,4],[5,6]][index] }
 }
+/// Fixed REW readings for each loudspeaker. These are independent of monitor gain.
+struct ListeningPositionSPL: Decodable {
+    let date: String
+    let eqOn: [String:Double]
+    let eqOff: [String:Double]
+
+    func reading(_ bus: Int, eq: Bool) -> Double? {
+        let keys = ["L","R","C","Sub","BL","BR"]
+        guard keys.indices.contains(bus) else { return nil }
+        return (eq ? eqOn : eqOff)[keys[bus]]
+    }
+}
+
 enum Wiring {
     static let speakers = [1, 2, 7, 8, 5, 6]
     static let sub = speakers[3]

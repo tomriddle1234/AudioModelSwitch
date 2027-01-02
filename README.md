@@ -2,7 +2,7 @@
 
 用于 Apple Silicon Mac、UMC1820 和 48 kHz 监听系统。参考 [AudioModelSwitch](https://github.com/tomriddle1234/AudioModelSwitch) 的菜单和折混操作，按本工作室的声道顺序独立实现。SwiftUI 面板负责模式切换，CoreAudio 负责设备选择和保护，[BlackHole 16ch](https://github.com/ExistentialAudio/BlackHole) 提供虚拟设备，[CamillaDSP](https://github.com/HEnquist/camilladsp/tree/v4.1.3) 负责路由、分频和校正。
 
-![5.0 监听预览](Docs/Panel.png)
+![2.1 监听预览](Docs/Panel.png)
 
 ## 换线与初次接入
 
@@ -25,7 +25,7 @@
 
 ## 接入
 
-1. 打开 dist 文件夹的 **Audio Model Switch Pro.app**。默认进入预览，无需驱动，不启动播放。示意图展示预设输出，右侧列的是目标系统衰减。点击 EQ 段数查看每段频率、Q 值与增益。
+1. 打开 dist 文件夹的 **Audio Model Switch Pro.app**。默认进入预览，无需驱动，不启动播放。示意图展示预设输出，右侧列出目标系统衰减和工作听音位实测声压。点击 EQ 段数查看每段频率、Q 值与增益。
 2. 系统级监听需要虚拟设备。暂停所有音频，保存工作，在允许重启音频服务的时间安装 dist/BlackHole16ch-0.7.1.pkg，按 macOS 指引在本机授权。安装后重新核对 UMC1820 音量和第 8 路静音。未安装时「配置设备」会定位安装包。
 3. 在「音频 MIDI 设置」中将 BlackHole 16ch 和 UMC1820 设为 48 kHz，配置扬声器为 5.1，按 L、R、C、LFE、Ls、Rs 顺序，BlackHole 选 1、2、3、4、5、6，UMC1820 选 1、2、7、8、5、6。首次接入前，系统默认输出保留 UMC1820。勿将 BlackHole 监听回送到自身。
 4. 先选 5.0，确认没有其他直连声卡的音频流，点击「接入监听」。首次允许麦克风权限，供 CamillaDSP 读取虚拟设备。应用不录音，监控输入固定为 BlackHole，不读取 ECM8000。断开或正常退出时会尝试恢复接入前的系统默认输出；若用户主动切换设备，保留用户新选择。
@@ -45,6 +45,14 @@
 | 7 | 仅环绕 | 默认只听输入 5/6。切到「立体声缩混」后将 2.0 的折混结果送至 5/6 |
 
 双声道内容保持双声道，不伪造环绕声。7–16 输入与 9–20 输出不用于此监听路径。上游 7.1 内容先用解码器缩到明确的 5.1。
+
+## 工作听音位 实测声压
+
+面板显示 2027 年 1 月 2 日的 REW 逐箱校准记录。绿色突出 EQ 开启列，橙色突出关闭列。数值固定，监听增益、换线、导入其他 EQ 都不会重算历史记录。[查看关闭 EQ 的面板](Docs/Panel-EQ-Off.png)
+
+- 五只音箱采用 −20 dBFS Speaker Cal（500–2000 Hz），C 计权慢档，稳定段 5 秒能量平均。T10 采用同电平 Sub Cal（30–80 Hz），末 2 秒能量平均，仅对应带 EQ 的独立 LFE。
+- 直连 T10 使用不同衰减，不能代替关闭 EQ 的同条件记录。2.0 和 2.1 左右同时播放时的总声压也没有实测。原中置和低音炮数据来自物理 3/4，7/8 换线后需要复核。ECM8000 未独立标定，表显用于相对比较。
+- 数据来自项目上级 calibration_5ch/data/levels.csv 与 measurements/T10_20270102/levels.csv。运行 `python3 Scripts/measurements.py --check` 可核对随包的 Resources/measurements.json。
 
 ## 校正 EQ
 

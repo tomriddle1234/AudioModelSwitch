@@ -3,6 +3,11 @@ import Darwin
 
 enum Assets {
     static let root = Bundle.main.resourceURL!
+    static let spl: ListeningPositionSPL? = {
+        let url = root.appendingPathComponent("measurements.json")
+        guard let data = try? Data(contentsOf:url) else { return nil }
+        return try? JSONDecoder().decode(ListeningPositionSPL.self,from:data)
+    }()
     static let filters = root.appendingPathComponent("filters.json")
     // Keep the measured physical port until an explicit wiring confirmation.
     static let measured: Bass = {
