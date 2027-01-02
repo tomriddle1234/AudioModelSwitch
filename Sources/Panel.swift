@@ -96,7 +96,7 @@ private struct Comparison: View {
             .popover(isPresented:$expanded,arrowEdge:.trailing) {
                 VStack(alignment:.leading,spacing:14) {
                     Text("工作听音位 实测声压 · 合播").font(.title3.bold())
-                    Text("\(records.date)    ·    总音量 −12 dB    ·    REW  dB(C) 慢档").foregroundColor(.secondary)
+                    Text("\(records.date)    ·    低电平测试 −12 dB    ·    REW  dB(C) 慢档").foregroundColor(.secondary)
                     Grid(alignment:.trailing,horizontalSpacing:20,verticalSpacing:10) {
                         GridRow {
                             Text("模式").gridColumnAlignment(.leading)
@@ -116,6 +116,17 @@ private struct Comparison: View {
                             }.foregroundColor(selected == key ? accent : .primary)
                         }
                     }.monospacedDigit()
+                    if let work = records.work {
+                        Divider()
+                        Text("工作参考  ·  EQ 开  ·  等响开  ·  总音量 −1.5 dB").font(.headline)
+                        HStack(spacing:18) {
+                            ForEach(rows.indices,id:\.self) { i in
+                                if let reading = work.matched[rows[i].0] {
+                                    VStack { Text(rows[i].1); Text(db(reading)).foregroundColor(accent) }
+                                }
+                            }
+                        }.monospacedDigit()
+                    }
                     Text("原 3/4 接线，参考噪声合播。实际节目响度随各声道内容变化。")
                         .font(.callout).foregroundColor(.secondary)
                 }.padding(20).preferredColorScheme(.dark)
@@ -367,6 +378,10 @@ struct Panel: View {
         let value = ref?.reading(session.prefs.measurementProfile,baseline:Assets.measured)
         let enabled = session.prefs.matchModes == true
         let verified = enabled && value != nil ? ref?.verified(profile) : nil
+        let key = ref?.key(profile) ?? ""
+        let work = value != nil && profile.eq ? ref?.work : nil
+        let main = enabled ? work?.matched[key] : work?.unity[key]
+        let reference = main == nil ? "低电平 · 旋钮 −12 dB" : enabled ? "工作参考 · 旋钮 −1.5 dB" : "原电平 · 旋钮 0 dB"
         return VStack(alignment:.leading,spacing:7) {
             HStack {
                 Text("工作听音位 实测声压 · \(mode.buses.count) 箱合播")
@@ -375,20 +390,24 @@ struct Panel: View {
                 if let ref { Comparison(records:ref,selected:ref.key(profile)) }
             }
             HStack(alignment:.firstTextBaseline,spacing:8) {
-                Text((verified ?? value).map(db) ?? "未测").font(.system(size:26,weight:.semibold,design:.rounded))
+                Text((main ?? verified ?? value).map(db) ?? "未测").font(.system(size:26,weight:.semibold,design:.rounded))
                     .foregroundColor(profile.eq ? accent : warm).monospacedDigit()
                 Text("dB(C)").foregroundColor(faint)
                 Text(profile.eq ? "EQ 开" : "EQ 关")
             }
             if value != nil {
-                Text("总音量 −12 dB  ·  " + (verified == nil ? "等响关" : "等响开复测")).foregroundColor(faint)
+                Text(reference + (verified == nil ? " · 等响关" : " · 等响开")).foregroundColor(faint)
             }
             if mode.usesSub && session.prefs.upstreamLFE == true {
                 Text("沿用上游未加增益的记录").foregroundColor(warm)
             }
             if value == nil { Text(enabled ? "等响已暂停" : "此配置没有合播记录").foregroundColor(warm) }
             else if enabled && verified == nil { Text("等响后未复测").foregroundColor(warm) }
-            else if let v = value, verified != nil { Text("等响关  \(db(v)) dB(C)").foregroundColor(faint) }
+            else if !enabled, let reading = work?.matched[key] {
+                Text("等响开 · −1.5 dB  \(db(reading)) dB(C)").foregroundColor(accent)
+            } else if let verified, main != nil {
+                Text("低电平 · −12 dB  \(db(verified)) dB(C)").foregroundColor(faint)
+            }
         }.frame(maxWidth:.infinity,alignment:.leading)
         .help("ECM8000 相对读数，C 慢档。REW 双频带参考噪声，主声道各 −20 dBFS，4.1 / 5.1 的独立 LFE 为 −30 dBFS。2.0 / 2.1 使用同一对输入。合播记录不随旋钮变化。")
     }

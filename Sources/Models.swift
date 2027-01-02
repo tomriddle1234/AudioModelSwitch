@@ -45,6 +45,12 @@ struct CombinedSPL: Decodable {
     let eqOff: [String:Double]
     let verifiedEQ: [String:Double]
     let verifiedDry: [String:Double]?
+    struct Work: Decodable {
+        let masterDB: Double
+        let matched: [String:Double]
+        let unity: [String:Double]
+    }
+    let work: Work?
     func key(_ p: Profile) -> String {
         let alternate = (p.mode == .rear && p.surroundFeed) ||
             ((p.mode == .surround51 || p.mode == .phantom41) && p.manageBass)

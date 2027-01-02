@@ -44,5 +44,20 @@
     "rearAlt": 71.52,
     "surround51Alt": 71.57,
     "phantom41Alt": 71.47
+  },
+  "work": {
+    "masterDB": -1.5,
+    "matched": {
+      "stereo": 81.75,
+      "stereo21": 81.84,
+      "five": 82.12,
+      "surround51": 81.95,
+      "phantom41": 81.92,
+      "rear": 81.75
+    },
+    "unity": {
+      "stereo": 83.55,
+      "stereo21": 83.72
+    }
   }
 }

@@ -52,7 +52,7 @@ def readings(folder):
             samples = [v for t,v in values if end-1.05 <= t <= end-0.05]
         assert len(samples) >= 5
         mean = 10 * math.log10(sum(10**(s/10) for s in samples)/len(samples))
-        yield a[0], round(mean, 2), float(a[-1]) if folder.name == 'final' else -12
+        yield a[0], round(mean, 2), float(a[-1]) if folder.name in ('final', 'work') else -12
 
 
 def simultaneous():
@@ -83,6 +83,20 @@ def simultaneous():
     assert solo and len(result['eqOn']) == 9
     for group in ('eqOff','verifiedEQ','verifiedDry'):
         assert result['eqOn'].keys() == result[group].keys()
+    work = {'masterDB': -1.5, 'matched': {}, 'unity': {}}
+    for name, value, gain in readings(folder / 'work'):
+        key, stage = name.split('-')
+        assert key.endswith('1')
+        mode = key[:-1]
+        if stage == 'base':
+            assert gain == 0
+            work['unity'][mode] = value
+        else:
+            assert stage == 'matched'
+            assert abs(gain - (work['masterDB'] + target - result['eqOn'][mode])) < .001
+            work['matched'][mode] = value
+    assert len(work['matched']) == 6 and len(work['unity']) == 2
+    result['work'] = work
     return result, solo
 
 

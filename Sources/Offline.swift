@@ -66,6 +66,14 @@ enum Offline {
         session.change { $0.bass = transferred; $0.levelDB = -12 }
         guard let records = Assets.combined, let target = records.target else { throw StudioError.message("缺少合播记录") }
         precondition(records.levelDB == -12 && records.eqOn.count == 9)
+        guard let work = records.work else { throw StudioError.message("缺少工作电平复测记录") }
+        precondition(work.matched.count == 6 && work.masterDB == -1.5)
+        for (key,spl) in work.matched {
+            precondition(abs(spl - 82) < 1)
+            if let unity = work.unity[key] {
+                precondition(abs(unity - records.eqOn[key]! + records.levelDB) < 1)
+            }
+        }
         for key in records.eqOn.keys {
             precondition(abs(records.verifiedEQ[key]! - target) < 0.6)
             precondition(abs(records.verifiedDry![key]! - target) < 0.6)
