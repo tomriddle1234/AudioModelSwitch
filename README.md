@@ -1,5 +1,7 @@
 # Audio Model Switch Pro
 
+`mac-umc1820` 是 macOS 专用分支。[Windows 版在 main 分支](https://github.com/tomriddle1234/AudioModelSwitch/tree/main)。两个版本的构建步骤和声卡配置相互独立。
+
 用于 Apple Silicon Mac、UMC1820 和 48 kHz 监听系统。参考 [AudioModelSwitch](https://github.com/tomriddle1234/AudioModelSwitch) 的菜单和折混操作，按本工作室的声道顺序独立实现。SwiftUI 面板负责模式切换，CoreAudio 负责设备选择和保护，[BlackHole 16ch](https://github.com/ExistentialAudio/BlackHole) 提供虚拟设备，[CamillaDSP](https://github.com/HEnquist/camilladsp/tree/v4.1.3) 负责路由、分频和校正。
 
 ![2.1 监听预览](Docs/Panel.png)
@@ -90,6 +92,8 @@ app="dist/Audio Model Switch Pro.app/Contents/MacOS/AudioModelSwitchPro"
 "$app" --inspect
 "$app" --preview .build/views
 ```
+
+运行 `Scripts/build.sh --benchmark` 可在预览模式下测试一万次监听电平更新，每次读取 32 次面板配置。首轮预热，之后输出三轮耗时。此测试不接管声卡，不包含界面绘制、实际 DSP 处理或音频延迟。
 
 build.sh 优先使用项目旁 calibration_5ch/tools/camilladsp，缺少时从官方发布页下载 4.1.3 arm64 并校验 SHA-256。driver.sh 只下载并验证独立驱动包，不安装。dist 和测量文件 Local 不进 Git。应用本机临时签名，未制作面向公众分发的开发者签名或公证。依赖项目使用各自许可证。
 

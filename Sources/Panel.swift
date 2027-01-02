@@ -42,8 +42,9 @@ private struct EQSlot: View {
 }
 private func db(_ d: Double) -> String { String(format:"%.2f",d).replacingOccurrences(of:"-",with:"−") }
 
-private struct ChannelMap: View {
-    let p: Profile
+private struct ChannelMap: View, Equatable {
+    let mode: Mode
+    let bassReady: Bool
     var body: some View {
         GeometryReader { box in
             let w = box.size.width, h = box.size.height
@@ -57,8 +58,8 @@ private struct ChannelMap: View {
                         .frame(width:h*ratio,height:h*ratio).position(origin)
                 }
                 ForEach(0..<6,id:\.self) { i in
-                    let on = p.mode != .recording && p.mode.buses.contains(i+1)
-                    let color = on ? (i == 3 && !p.bass.ready ? warm : accent) : Color.white.opacity(0.28)
+                    let on = mode != .recording && mode.buses.contains(i+1)
+                    let color = on ? (i == 3 && !bassReady ? warm : accent) : Color.white.opacity(0.28)
                     Path { line in line.move(to:origin); line.addLine(to:xy[i]) }
                         .stroke(color.opacity(on ? 0.5 : 0.28),style:StrokeStyle(lineWidth:1.3,dash:on ? []:[3,5]))
                     HStack(spacing:6) {
@@ -70,7 +71,7 @@ private struct ChannelMap: View {
                         .overlay(RoundedRectangle(cornerRadius:9).stroke(color.opacity(0.65)))
                         .background(color.opacity(0.10)).clipShape(RoundedRectangle(cornerRadius:9)).position(xy[i])
                 }
-                Image(systemName:p.mode == .recording ? "headphones":"person.fill").font(.system(size:18))
+                Image(systemName:mode == .recording ? "headphones":"person.fill").font(.system(size:18))
                     .frame(width:38,height:38).foregroundColor(.white)
                     .background(Circle().fill(Color(white:0.20))).position(origin)
             }
@@ -156,7 +157,7 @@ struct Panel: View {
                 HStack(spacing:18) {
                     if recording { headphonePanel }
                     else {
-                        ChannelMap(p:profile)
+                        ChannelMap(mode:mode,bassReady:bass.ready).equatable()
                         outputTable
                     }
                 }.frame(height:252)

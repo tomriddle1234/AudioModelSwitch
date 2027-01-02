@@ -5,7 +5,7 @@ enum StudioError: LocalizedError {
     var errorDescription: String? { switch self { case .message(let text): return text } }
 }
 
-struct DeviceStatus {
+struct DeviceStatus: Equatable {
     let interfaceOK: Bool
     let loopbackOK: Bool
     let defaultName: String
@@ -67,7 +67,10 @@ struct CombinedSPL: Decodable {
     func verified(_ p: Profile) -> Double? {
         (p.eq ? verifiedEQ : verifiedDry)?[key(p)]
     }
-    var target: Double? { (Array(eqOn.values) + eqOff.values).min() }
+    var target: Double? {
+        guard let wet = eqOn.values.min(), let dry = eqOff.values.min() else { return nil }
+        return min(wet,dry)
+    }
 
     func reading(_ p: Profile, baseline: Bass) -> Double? {
         if p.mode == .recording { return nil }

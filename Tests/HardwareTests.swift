@@ -19,11 +19,14 @@ private final class MockIO: MonitorIO {
     }
     func checkPhones(_ device: OutputDevice) throws { precondition(device == umc) }
     var changes = [String]()
+    var checks = 0
+    var layoutWarning: String?
     func device(_ name: String) throws -> OutputDevice { name == Hardware.physical ? umc : hole }
     func current() throws -> OutputDevice { selected ?? umc }
     func check(_ device: OutputDevice, running: Bool) throws -> String? {
+        checks += 1
         if running && !stream { throw StudioError.message("engine stopped") }
-        return nil
+        return device == hole ? layoutWarning : nil
     }
     func muted(_ device: OutputDevice) throws -> Bool { muted }
     func trim(_ device: OutputDevice) throws -> Double { db }
@@ -59,6 +62,24 @@ struct HardwareTests {
             return
         }
         let main = Profile()
+        let gainIO = MockIO()
+        for bad in [12.1, -121, .infinity, .nan] {
+            reject { _ = try Hardware.prepare(Profile(mode:.stereo,levelDB:bad), io:gainIO) }
+        }
+        reject { _ = try Hardware.prepare(Profile(mode:.recording,eq:false,levelDB:0.1),io:gainIO) }
+        precondition(gainIO.changes.isEmpty)
+        let boosted = try Hardware.prepare(Profile(mode:.five,levelDB:12),io:gainIO)
+        try boosted.engage()
+        gainIO.layoutWarning = "MIDI layout"
+        gainIO.checks = 0
+        let status = try boosted.verify()
+        precondition(gainIO.checks == 2 && status.defaultName == Hardware.virtual)
+        precondition(status.subMuted && status.interfaceOK && status.loopbackOK && status.detail == "MIDI layout")
+        try boosted.silenceSub()
+        try boosted.reconfigure(Profile(mode:.stereo,levelDB:6))
+        try boosted.engage()
+        try boosted.restore()
+        precondition(gainIO.selected == gainIO.umc)
         var sub = Profile(mode: .surround51)
         sub.bass.outputChannel = 8
         let io = MockIO()

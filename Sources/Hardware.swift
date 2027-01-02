@@ -119,8 +119,8 @@ final class Hardware {
     }
 
     private static func checkedTrim(_ profile: Profile) throws -> Double? {
-        guard profile.levelDB.isFinite, profile.levelDB <= 0 else {
-            throw StudioError.message("监听音量不能超过 0 dB")
+        guard profile.validGain else {
+            throw StudioError.message("监听电平越界，音箱最高 +12 dB，耳机最高 0 dB")
         }
         if profile.mode.usesSub {
             guard profile.bass.outputChannel == Wiring.sub, let db = profile.bass.trimDB, db.isFinite, (-60 ... -3).contains(db) else {
@@ -188,10 +188,11 @@ final class Hardware {
         try stage(profile)
     }
 
-    private func validate(selected: OutputDevice, muted: Bool, running: Bool, checkTrim: Bool = true) throws {
+    @discardableResult
+    private func validate(selected: OutputDevice, muted: Bool, running: Bool, checkTrim: Bool = true) throws -> String? {
         guard try io.current() == selected else { throw StudioError.message("系统默认输出已改变") }
         _ = try io.check(interface, running: running)
-        _ = try io.check(bridge, running: running)
+        let layoutWarning = try io.check(bridge, running: running)
         guard try io.muted(interface) == muted else { throw StudioError.message("第 8 路静音状态已改变") }
         if recording {
             for port in mains {
@@ -204,6 +205,7 @@ final class Hardware {
         if checkTrim, let db = targetTrim, try abs(io.trim(interface) - db) > 0.05 {
             throw StudioError.message("第 8 路衰减与校准不符")
         }
+        return layoutWarning
     }
 
     func engage() throws {
@@ -228,10 +230,15 @@ final class Hardware {
         }
     }
 
-    func verify() throws {
+    // Reuse the fully validated device identities and mute state for the UI.
+    // A healthy session needs no second pass over the global CoreAudio list.
+    @discardableResult
+    func verify() throws -> DeviceStatus {
         guard !closed, engaged else { throw StudioError.message("监听尚未接通") }
         do {
-            try validate(selected: bridge, muted: targetTrim == nil, running: true)
+            let warning = try validate(selected: bridge, muted: targetTrim == nil, running: true)
+            return DeviceStatus(interfaceOK:true, loopbackOK:true, defaultName:bridge.name,
+                                subMuted:targetTrim == nil, detail:warning ?? "48 kHz · L R C LFE Ls Rs")
         } catch {
             allowPreviousSub = false
             try? io.mute(interface, true)

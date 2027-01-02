@@ -131,6 +131,9 @@ enum Offline {
         precondition(session.profile.levelDB == -11.2)
         session.toggleEQ()
         try Engine.offlineCheck(session.profile)
+        session.setMaster(12)
+        precondition(session.profile == session.prefs.profile)
+        try Engine.offlineCheck(session.profile)
         print("Passed EQ memory, sub interlock, profile import, matched SPL and 5-channel live fader amplitude, ramp and process tests.")
     }
 }

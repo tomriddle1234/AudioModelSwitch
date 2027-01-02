@@ -156,14 +156,16 @@ final class Engine {
         }
     }
 
-    func verify() throws {
+    @discardableResult
+    func verify() throws -> DeviceStatus {
         guard let device, proc?.isRunning == true else { throw StudioError.message("DSP 进程意外退出") }
-        try device.verify()
+        let status = try device.verify()
         try fader?.verify()
         if let log, try log.offset() > 2_000_000 {
             try log.truncate(atOffset: 0)
             try log.seek(toOffset: 0)
         }
+        return status
     }
 
     func stop(afterFailure: Bool = false) throws {

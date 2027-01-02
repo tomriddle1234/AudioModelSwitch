@@ -51,10 +51,17 @@ struct Preferences: Codable {
 }
 
 final class Session: ObservableObject {
-    @Published private(set) var prefs = Preferences()
+    @Published private(set) var prefs = Preferences() {
+        didSet { profile = prefs.profile }
+    }
     @Published private(set) var status = DeviceStatus(interfaceOK: false, loopbackOK: false,
         defaultName:"—",subMuted:true, detail:"正在读取设备")
-    @Published private(set) var active: Profile?
+    @Published private(set) var activeMode: Mode?
+    private(set) var active: Profile? {
+        didSet {
+            if activeMode != active?.mode { activeMode = active?.mode }
+        }
+    }
     @Published private(set) var busy = false
     @Published var message: String?
     private let queue = DispatchQueue(label:"local.ams.engine")
@@ -67,7 +74,8 @@ final class Session: ObservableObject {
     private var timer: Timer?
     static let key = "studio.profile.v1"
     private let preview: Bool
-    var profile: Profile { prefs.profile }
+    // Panel reads this many times during a single SwiftUI update.
+    private(set) lazy var profile: Profile = prefs.profile
     var locked: Bool { profile.mode.usesSub && !profile.bass.ready }
     var ready: Bool { !locked && status.interfaceOK && status.loopbackOK }
     var running: Bool { active != nil }
@@ -107,16 +115,18 @@ final class Session: ObservableObject {
         checking = true
         let watching = running
         queue.async {
-            var issue: String?
-            if watching {
-                do { try self.engine.verify() }
-                catch { issue = self.cleanup(error) }
+            let now: DeviceStatus
+            let reason: String?
+            do {
+                now = watching ? try self.engine.verify() : Hardware.inspect()
+                reason = nil
+            } catch {
+                reason = self.cleanup(error)
+                now = Hardware.inspect()
             }
-            let now = Hardware.inspect()
-            let reason = issue
             DispatchQueue.main.async {
                 self.checking = false
-                self.status = now
+                if self.status != now { self.status = now }
                 if let reason { self.active = nil; self.message = reason }
             }
         }

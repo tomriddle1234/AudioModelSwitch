@@ -26,9 +26,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
-        session.$active.sink { [weak self] profile in
-            self?.item.button?.title = profile.map { " " + $0.mode.tag } ?? ""
-            self?.item.button?.toolTip = profile.map{ "监听中 · " + $0.mode.title } ?? "监听未接入"
+        session.$activeMode.sink { [weak self] mode in
+            self?.item.button?.title = mode.map { " " + $0.tag } ?? ""
+            self?.item.button?.toolTip = mode.map { "监听中 · " + $0.title } ?? "监听未接入"
         }.store(in:&observers)
 
         panel = NSWindow(contentRect:NSRect(x:0,y:0,width:Panel.width,height:Panel.height),
