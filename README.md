@@ -48,3 +48,7 @@ app="dist/Audio Model Switch Pro.app/Contents/MacOS/AudioModelSwitchPro"
 build.sh 优先使用项目旁 calibration_5ch/tools/camilladsp，缺少时从官方发布页下载 4.1.3 arm64 并校验 SHA-256。driver.sh 只下载并验证独立驱动包，不安装。dist 和测量文件 Local 不进 Git。应用本机临时签名，未制作面向公众分发的开发者签名或公证。依赖项目使用各自许可证。
 
 测试用文件或管道替代硬件，验证六种模式与两种环绕来源、EQ 开关、各路滤波曲线、交接频率、LFE、数字限幅、校准档导入、设备模拟和失败回滚。--inspect 仅读取实际设备。尚需安装驱动，在允许发声的时段验证虚拟设备真实路由、DAW/UE 输出、响度和延迟。导出的 yml 是 CamillaDSP 配置，不包含面板的硬件静音与衰减保护，不能直接用来代替面板接管未校准的设备。
+
+## 播放器验收
+
+参见 [Infuse 与 VLC 声道检查](Docs/PlayerChecks.md)，包括逐声道视频、Dolby 参考片和离线解码验证。
