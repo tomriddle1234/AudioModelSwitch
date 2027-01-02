@@ -51,6 +51,14 @@ struct CombinedSPL: Decodable {
         let unity: [String:Double]
     }
     let work: Work?
+    struct Centre: Decodable {
+        let eqOn: [String:Double]
+        let eqOff: [String:Double]
+    }
+    let centre: Centre
+    func centreReading(_ p: Profile) -> Double? {
+        (p.eq ? centre.eqOn : centre.eqOff)[key(p)]
+    }
     func key(_ p: Profile) -> String {
         let alternate = (p.mode == .rear && p.surroundFeed) ||
             ((p.mode == .surround51 || p.mode == .phantom41) && p.manageBass)
@@ -94,7 +102,19 @@ struct Bass: Codable, Equatable {
     var outputChannel: Int? = nil
     var ready: Bool { outputChannel == Wiring.sub && trimDB != nil }
 }
+enum MonitorScale {
+    static let boost = 12.0
+    static func position(_ db: Double, phones: Bool) -> Double {
+        let value = max(-80, min(phones ? 0 : boost, db))
+        if phones { return (value+80)/80 }
+        // Allocate half of the travel to boost and compress the quiet tail.
+        if value >= 0 { return 0.5 + value/(2*boost) }
+        return value < -12 ? (value+80)/272 : 0.5 + value/48
+    }
+}
+
 struct Profile: Codable, Equatable {
+    var validGain: Bool { (-120...(mode == .recording ? 0 : MonitorScale.boost)).contains(levelDB) }
     var mode: Mode = .five
     var eq = true
     var bass = Bass()

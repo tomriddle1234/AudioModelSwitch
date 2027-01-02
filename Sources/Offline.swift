@@ -75,6 +75,8 @@ enum Offline {
             }
         }
         for key in records.eqOn.keys {
+            precondition(abs(records.centre.eqOn[key]! - 83.5) < 0.8)
+            precondition(abs(records.centre.eqOff[key]! - 83.5) < 0.8)
             precondition(abs(records.verifiedEQ[key]! - target) < 0.6)
             precondition(abs(records.verifiedDry![key]! - target) < 0.6)
         }
@@ -83,13 +85,13 @@ enum Offline {
             for _ in 0...1 {
                 let p = session.profile
                 let measured = records.reading(p,baseline:Assets.measured)!
-                precondition(abs(measured + p.levelDB + 12 - target) < 1e-7 && p.levelDB <= -12)
+                precondition(abs(measured + p.levelDB - target) < 1e-7 && p.levelDB <= 0)
                 precondition(records.verified(p) != nil)
                 session.toggleEQ()
             }
         }
         session.change { $0.surroundFeed = true }
-        precondition(session.prefs.compensation != nil && session.profile.levelDB <= -12)
+        precondition(session.prefs.compensation != nil && session.profile.levelDB <= 0)
         session.change { $0.mode = .surround51; $0.manageBass = true }
         precondition(session.prefs.compensation != nil)
         session.change { $0.manageBass = false; $0.upstreamLFE = true }
@@ -98,10 +100,31 @@ enum Offline {
         session.setMaster(-30)
         precondition(session.profile.levelDB == -30 && session.prefs.compensation == nil)
         session.select(.five)
-        precondition(session.prefs.master == -12 && session.profile.levelDB < -12)
-        session.setMatching(false)
+        precondition(session.prefs.master == 0 && session.profile.levelDB < 0)
         session.setMaster(3)
+        precondition(abs(session.profile.levelDB - 3 - session.prefs.compensation!) < 1e-7)
+        session.select(.recording)
+        session.setMaster(7)
         precondition(session.profile.levelDB == 0)
+        session.select(.five)
+        precondition(session.prefs.master == 3)
+        session.setMatching(false)
+        precondition(session.profile.levelDB == -12)
+        session.setMaster(3)
+        precondition(session.profile.levelDB == 3)
+        session.setMatching(true)
+        precondition(session.prefs.master == 0)
+        session.setMatching(false)
+        precondition(session.prefs.master == 3)
+        session.setMaster(20)
+        precondition(session.profile.levelDB == 12)
+        precondition(MonitorScale.position(-80,phones:false) == 0)
+        precondition(MonitorScale.position(0,phones:false) == 0.5)
+        precondition(MonitorScale.position(12,phones:false) == 1)
+        for i in -800..<120 {
+            let x = Double(i)/10
+            precondition(MonitorScale.position(x,phones:false) < MonitorScale.position(x+0.1,phones:false))
+        }
         session.setMaster(-90)
         precondition(session.profile.levelDB == -80)
         session.setMaster(-11.23)

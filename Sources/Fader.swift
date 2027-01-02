@@ -30,7 +30,7 @@ final class Fader {
         }
     }
     func set(_ value: Double) throws {
-        guard (-120...0).contains(value) else { throw StudioError.message("监听电平越界") }
+        guard (-120...MonitorScale.boost).contains(value) else { throw StudioError.message("监听电平越界") }
         if value == target { return }
         _ = try command("SetVolume",value)
         target = value

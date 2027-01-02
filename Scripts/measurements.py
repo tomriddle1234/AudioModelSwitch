@@ -52,7 +52,7 @@ def readings(folder):
             samples = [v for t,v in values if end-1.05 <= t <= end-0.05]
         assert len(samples) >= 5
         mean = 10 * math.log10(sum(10**(s/10) for s in samples)/len(samples))
-        yield a[0], round(mean, 2), float(a[-1]) if folder.name in ('final', 'work') else -12
+        yield a[0], round(mean, 2), float(a[-1]) if folder.name in ('final', 'work', 'ref83') else -12
 
 
 def simultaneous():
@@ -97,6 +97,16 @@ def simultaneous():
             work['matched'][mode] = value
     assert len(work['matched']) == 6 and len(work['unity']) == 2
     result['work'] = work
+    # The master is at the centre detent. Apply only the inter-mode trim.
+    centre = {'eqOn': {}, 'eqOff': {}}
+    for name, value, gain in readings(folder / 'ref83'):
+        key, stage = name.split('-')
+        table = 'eqOn' if key[-1] == '1' else 'eqOff'
+        mode = key[:-1]
+        assert stage == 'matched' and abs(gain - (target-result[table][mode])) < .001
+        centre[table][mode] = value
+    assert centre['eqOn'].keys() == centre['eqOff'].keys() == result['eqOn'].keys()
+    result['centre'] = centre
     return result, solo
 
 

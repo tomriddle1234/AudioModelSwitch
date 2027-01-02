@@ -96,19 +96,23 @@ private struct Comparison: View {
             .popover(isPresented:$expanded,arrowEdge:.trailing) {
                 VStack(alignment:.leading,spacing:14) {
                     Text("工作听音位 实测声压 · 合播").font(.title3.bold())
-                    Text("\(records.date)    ·    低电平测试 −12 dB    ·    REW  dB(C) 慢档").foregroundColor(.secondary)
+                    Text("\(records.date)    ·    REW  dB(C) 慢档    ·    参考档 0 dB    /    低电平 −12 dB").foregroundColor(.secondary)
                     Grid(alignment:.trailing,horizontalSpacing:20,verticalSpacing:10) {
                         GridRow {
                             Text("模式").gridColumnAlignment(.leading)
-                            Text("EQ 开")
+                            Text("参考 · 开 EQ").foregroundColor(accent)
+                            Text("参考 · 关 EQ").foregroundColor(warm)
+                            Text("低 · 开 EQ")
                             Text("开 + 等响")
-                            Text("EQ 关")
+                            Text("低 · 关 EQ")
                             Text("关 + 等响")
                         }.foregroundColor(.secondary)
                         ForEach(rows.indices,id:\.self) { i in
                             let key = rows[i].0
                             GridRow {
                                 Text(rows[i].1)
+                                Text(records.centre.eqOn[key].map(db) ?? "—").fontWeight(.semibold)
+                                Text(records.centre.eqOff[key].map(db) ?? "—").fontWeight(.semibold)
                                 Text(records.eqOn[key].map(db) ?? "—")
                                 Text(records.verifiedEQ[key].map(db) ?? "—")
                                 Text(records.eqOff[key].map(db) ?? "—")
@@ -116,18 +120,7 @@ private struct Comparison: View {
                             }.foregroundColor(selected == key ? accent : .primary)
                         }
                     }.monospacedDigit()
-                    if let work = records.work {
-                        Divider()
-                        Text("工作参考  ·  EQ 开  ·  等响开  ·  总音量 −1.5 dB").font(.headline)
-                        HStack(spacing:18) {
-                            ForEach(rows.indices,id:\.self) { i in
-                                if let reading = work.matched[rows[i].0] {
-                                    VStack { Text(rows[i].1); Text(db(reading)).foregroundColor(accent) }
-                                }
-                            }
-                        }.monospacedDigit()
-                    }
-                    Text("原 3/4 接线，参考噪声合播。实际节目响度随各声道内容变化。")
+                    Text("参考档两列均开启模式等响。原 3/4 接线，实际节目响度随各声道内容变化。")
                         .font(.callout).foregroundColor(.secondary)
                 }.padding(20).preferredColorScheme(.dark)
             }
@@ -178,6 +171,9 @@ struct Panel: View {
                 if mode == .recording {
                     Label("PHONES 选 3/4，MIX 拧到 PB。硬件直通可绕过静音，切回音箱前请先关麦克风返听。",systemImage:"exclamationmark.triangle")
                         .font(.system(size:12)).foregroundColor(warm)
+                } else if session.prefs.master > 0 {
+                    Label("正增益仅用于偏轻的素材。强信号、折混或 LFE 可能削波，请预留数字余量。",systemImage:"exclamationmark.triangle.fill")
+                        .font(.system(size:13,weight:.medium)).foregroundColor(warm)
                 } else if mode == .stereo || mode == .stereo21 || mode == .phantom41 || (mode == .rear && profile.surroundFeed) || (mode.usesSub && (profile.manageBass || bass.lfeDB > 0)) {
                     Label("多路相加可能削波。带炮模式建议从 −12 dB 开始，折混时请预留余量。",systemImage:"info.circle")
                         .font(.system(size:12)).foregroundColor(faint)
@@ -340,14 +336,14 @@ struct Panel: View {
         let enabled = prefs.matchModes == true
         let offset = prefs.compensation
         return HStack(spacing:17) {
-            MonitorDial(value:prefs.master,set:session.setMaster).id(recording)
+            MonitorDial(value:prefs.master,phones:recording,set:session.setMaster).id(recording)
             VStack(alignment:.leading,spacing:6) {
                 Text(recording ? "耳机音量" : "监听总音量").foregroundColor(faint)
-                Text(String(format:"%.1f dB",prefs.master).replacingOccurrences(of:"-",with:"−"))
-                    .font(.system(size:27,weight:.semibold,design:.rounded)).monospacedDigit()
+                Text(String(format:prefs.master > 0 ? "+%.1f dB" : "%.1f dB",prefs.master).replacingOccurrences(of:"-",with:"−"))
+                    .font(.system(size:27,weight:.semibold,design:.rounded)).monospacedDigit().foregroundColor(prefs.master > 0 ? warm : .white)
                 HStack(spacing:8) {
                     Button("− 0.5"){ session.setMaster(prefs.master - 0.5) }.disabled(prefs.master <= -80)
-                    Button("+ 0.5"){ session.setMaster(prefs.master + 0.5) }.disabled(prefs.master >= 0)
+                    Button("+ 0.5"){ session.setMaster(prefs.master + 0.5) }.disabled(prefs.master >= (recording ? 0 : MonitorScale.boost))
                 }
             }.frame(width:143,alignment:.leading)
             Divider().frame(height:88)
@@ -361,10 +357,10 @@ struct Panel: View {
                 VStack(alignment:.leading,spacing:10) {
                     Toggle("模式等响",isOn:Binding(get:{enabled},set:session.setMatching))
                         .toggleStyle(.switch).font(.system(size:16,weight:.semibold))
-                        .help("按工作位合播声压衰减较响的模式。关闭可能使当前模式变响。无对应记录时暂停补偿。")
+                        .help("开启回到 12 点参考档，约 83.5 dB(C)。关闭恢复原旋钮值。没有对应实测时暂停补偿。")
                     Text(offset.map { enabled ? "补偿  \(db($0)) dB" : "补偿关闭" } ?? "当前路由未测")
                         .foregroundColor(offset == nil ? warm : enabled ? accent : faint)
-                    Text("总增益  \(db(profile.levelDB)) dB")
+                    Text("总增益  \(db(profile.levelDB)) dB").foregroundColor(profile.levelDB > 0 ? warm : .white)
                 }.frame(width:161,alignment:.leading).monospacedDigit()
                 Divider().frame(height:88)
                 combinedColumn
@@ -380,8 +376,9 @@ struct Panel: View {
         let verified = enabled && value != nil ? ref?.verified(profile) : nil
         let key = ref?.key(profile) ?? ""
         let work = value != nil && profile.eq ? ref?.work : nil
-        let main = enabled ? work?.matched[key] : work?.unity[key]
-        let reference = main == nil ? "低电平 · 旋钮 −12 dB" : enabled ? "工作参考 · 旋钮 −1.5 dB" : "原电平 · 旋钮 0 dB"
+        let centre = value == nil ? nil : ref?.centreReading(profile)
+        let main = enabled ? centre : work?.unity[key]
+        let reference = main == nil ? "低电平 · 旋钮 −12 dB" : enabled ? "工作参考 · 旋钮 0 dB" : "原电平 · 旋钮 0 dB"
         return VStack(alignment:.leading,spacing:7) {
             HStack {
                 Text("工作听音位 实测声压 · \(mode.buses.count) 箱合播")
@@ -403,10 +400,12 @@ struct Panel: View {
             }
             if value == nil { Text(enabled ? "等响已暂停" : "此配置没有合播记录").foregroundColor(warm) }
             else if enabled && verified == nil { Text("等响后未复测").foregroundColor(warm) }
-            else if !enabled, let reading = work?.matched[key] {
-                Text("等响开 · −1.5 dB  \(db(reading)) dB(C)").foregroundColor(accent)
-            } else if let verified, main != nil {
-                Text("低电平 · −12 dB  \(db(verified)) dB(C)").foregroundColor(faint)
+            else if !enabled, let reading = centre {
+                Text("等响开 · 0 dB  \(db(reading)) dB(C)").foregroundColor(accent)
+            } else if enabled, let centre, session.prefs.master != 0 {
+                Text("当前旋钮 · 同信号估算  \(db(centre + session.prefs.master)) dB(C)").foregroundColor(faint)
+            } else if enabled && main != nil {
+                Text("目标 83.5 dB(C) · 参考噪声").foregroundColor(accent)
             }
         }.frame(maxWidth:.infinity,alignment:.leading)
         .help("ECM8000 相对读数，C 慢档。REW 双频带参考噪声，主声道各 −20 dBFS，4.1 / 5.1 的独立 LFE 为 −30 dBFS。2.0 / 2.1 使用同一对输入。合播记录不随旋钮变化。")

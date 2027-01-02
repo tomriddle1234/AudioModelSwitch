@@ -160,7 +160,7 @@ struct Launcher {
                 }
                 saved.bass = b
                 saved.upstreamLFE = false
-                saved.levelDB = min(-12, saved.levelDB)
+                saved.resetAfterMigration()
                 store.set(try JSONEncoder().encode(saved),forKey:Session.key)
                 guard store.synchronize() else {exit(3)}
                 print("已保存校准档，未启动播放。")

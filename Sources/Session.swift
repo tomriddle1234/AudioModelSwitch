@@ -10,10 +10,19 @@ struct Preferences: Codable {
     var manageBass = false
     var levelDB: Double = -12
     var matchModes: Bool? = nil
+    var matchedDB: Double? = nil
     var phonesDB: Double? = nil
     var upstreamLFE: Bool? = nil
     var selectedBass: Bass { bass.ready ? bass : Assets.measured }
-    var master: Double { mode == .recording ? phonesDB ?? -12 : levelDB }
+    var matching: Bool { matchModes == true && compensation != nil }
+    var master: Double {
+        if mode == .recording { return phonesDB ?? -12 }
+        return matching ? matchedDB ?? levelDB : levelDB
+    }
+    mutating func resetAfterMigration() {
+        levelDB = min(-12,levelDB)
+        matchedDB = min(-12,matchedDB ?? levelDB)
+    }
     var referenceProfile: Profile {
         if mode == .recording {
             return Profile(mode: mode, eq: false, levelDB: phonesDB ?? -12)
@@ -36,7 +45,7 @@ struct Preferences: Codable {
     }
     var profile: Profile {
         var p = referenceProfile
-        if matchModes == true, let correction = compensation { p.levelDB += correction }
+        if matchModes == true, let correction = compensation { p.levelDB = (matchedDB ?? levelDB) + correction }
         return p
     }
 }
@@ -81,6 +90,9 @@ final class Session: ObservableObject {
         if let data = UserDefaults.standard.data(forKey:Self.key),
            let saved = try? JSONDecoder().decode(Preferences.self,from:data) {
             prefs = saved
+            // Never resume positive playback gain after relaunch.
+            prefs.levelDB = min(0,prefs.levelDB)
+            prefs.matchedDB = prefs.matchedDB.map { min(0,$0) }
             if prefs.bass.outputChannel != Wiring.sub { prefs.bass = Bass() }
         }
         refresh()
@@ -129,9 +141,11 @@ final class Session: ObservableObject {
     }
     func setMaster(_ value: Double) {
         guard !busy, value.isFinite else { return }
-        let db = max(-80, min(0,(value*10).rounded()/10))
+        let db = max(-80, min(prefs.mode == .recording ? 0 : MonitorScale.boost,(value*10).rounded()/10))
         guard prefs.master != db else { return }
-        if prefs.mode == .recording { prefs.phonesDB = db } else { prefs.levelDB = db }
+        if prefs.mode == .recording { prefs.phonesDB = db }
+        else if prefs.matching { prefs.matchedDB = db }
+        else { prefs.levelDB = db }
         persist?.cancel()
         let update = DispatchWorkItem { [weak self] in self?.save() }
         persist = update
@@ -140,7 +154,20 @@ final class Session: ObservableObject {
     }
     func setMatching(_ enabled: Bool) {
         guard !busy, prefs.mode != .recording else { return }
-        prefs.matchModes = enabled
+        guard enabled != (prefs.matchModes == true) else { return }
+        var next = prefs
+        next.matchModes = enabled
+        if enabled { next.matchedDB = 0 }
+        let increase = next.profile.levelDB - (active?.levelDB ?? profile.levelDB)
+        if running && increase > 6 {
+            let alert = NSAlert()
+            alert.messageText = String(format:"切换后监听增益将提高 %.1f dB",increase)
+            alert.informativeText = "请先暂停播放，确认后再切换。"
+            alert.addButton(withTitle:"取消")
+            alert.addButton(withTitle:"切换")
+            guard alert.runModal() == .alertSecondButtonReturn, !busy, running else { return }
+        }
+        prefs = next
         save()
         submitLevel()
     }
@@ -243,7 +270,7 @@ final class Session: ObservableObject {
         do {
             try Hardware.checkMigration()
             let b = try Assets.migratedBass()
-            change { $0.bass = b; $0.levelDB = min(-12, $0.levelDB) }
+            change { $0.bass = b; $0.resetAfterMigration() }
             message = "已绑定到 8 路。请低电平核对新接线，尚未复测。"
         } catch { message = error.localizedDescription }
     }
@@ -255,7 +282,7 @@ final class Session: ObservableObject {
         if open.runModal() == .OK, let url = open.url {
             do {
                 let b = try Assets.calibration(from: Data(contentsOf:url))
-                change { $0.bass = b; $0.upstreamLFE = false; $0.levelDB = min(-12, $0.levelDB) }
+                change { $0.bass = b; $0.upstreamLFE = false; $0.resetAfterMigration() }
                 message = "校准档已导入，重新接入监听后生效。"
             } catch { message = "导入失败。" + error.localizedDescription }
         }

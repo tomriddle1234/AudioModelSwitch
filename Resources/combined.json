@@ -59,5 +59,29 @@
       "stereo": 83.55,
       "stereo21": 83.72
     }
+  },
+  "centre": {
+    "eqOn": {
+      "stereo": 83.24,
+      "stereo21": 83.32,
+      "five": 83.57,
+      "surround51": 83.44,
+      "phantom41": 83.47,
+      "rear": 83.23,
+      "rearAlt": 83.1,
+      "surround51Alt": 83.47,
+      "phantom41Alt": 83.37
+    },
+    "eqOff": {
+      "stereo": 83.34,
+      "stereo21": 83.37,
+      "five": 83.44,
+      "surround51": 83.47,
+      "phantom41": 83.4,
+      "rear": 83.28,
+      "rearAlt": 83.25,
+      "surround51Alt": 83.39,
+      "phantom41Alt": 83.4
+    }
   }
 }

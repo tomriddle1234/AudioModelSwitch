@@ -182,7 +182,13 @@ import Foundation
         close(Double(try render(p,2)[6]/amplitude),pow(10,-6.0/20),"master")
         p = Profile(mode:.stereo,eq:false)
         close(Double(try render(p,-1,1)[0]),pow(10,-0.1/20),"peak ceiling")
-        p.levelDB = 1
+        p.levelDB = 12
+        close(Double(try render(p,0)[0]/amplitude),pow(10,12.0/20),"positive master")
+        close(Double(try render(p,0,1)[0]),pow(10,-0.1/20),"boost ceiling")
+        p.levelDB = 12.1
+        precondition((try? DSP.live(p,filtersURL:filters)) == nil)
+        precondition((try? DSP.config(p,filtersURL:filters)) == nil)
+        p = Profile(mode:.recording,eq:false,levelDB:0.1)
         precondition((try? DSP.config(p,filtersURL:filters)) == nil)
         p = Profile(mode:.stereo21)
         p.bass.filters = [[80,1,4]]

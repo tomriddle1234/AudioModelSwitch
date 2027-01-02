@@ -9,7 +9,7 @@ enum DSP {
     // Live gain is applied once by CamillaDSP's main fader, before the matrix.
     // Standalone exports have no controller, so they keep the static matrix gain.
     static func live(_ profile: Profile, filtersURL: URL) throws -> Data {
-        guard (-120...0).contains(profile.levelDB) else { throw StudioError.message("监听电平越界") }
+        guard profile.validGain else { throw StudioError.message("监听电平越界") }
         var unity = profile
         unity.levelDB = 0
         return try config(unity,filtersURL:filtersURL)
@@ -19,7 +19,7 @@ enum DSP {
         let mode = profile.mode
         let bass = profile.bass
         let management = mode == .stereo21 || (mode.usesSub && profile.manageBass)
-        guard (-120...0).contains(profile.levelDB),
+        guard profile.validGain,
               (40...160).contains(bass.crossover), (0...100).contains(bass.delayMs),
               (-60...10).contains(bass.lfeDB), (-60...10).contains(bass.bassDB) else {
             throw StudioError.message("请检查监听电平、分频、延时和低频增益范围。")
@@ -27,7 +27,7 @@ enum DSP {
 
         let devices: Object = [
             "samplerate": 48000, "chunksize": 256, "queuelimit": 4,
-            "volume_ramp_time": 40, "volume_limit": 0,
+            "volume_ramp_time": 40, "volume_limit": mode == .recording ? 0 : MonitorScale.boost,
             // BlackHole 0.5+ exposes an adjustable clock. No fixed-rate conversion.
             "enable_rate_adjust": true, "target_level": 512, "adjust_period": 3,
             "capture": ["type": "CoreAudio", "device": "BlackHole 16ch", "channels": 16] as Object,

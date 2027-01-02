@@ -184,7 +184,7 @@ extension Engine {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let output = dir.appendingPathComponent("test.f32")
         config["devices"] = [
-            "samplerate":48000,"chunksize":256,"queuelimit":4,"volume_ramp_time":40,"volume_limit":0,
+            "samplerate":48000,"chunksize":256,"queuelimit":4,"volume_ramp_time":40,"volume_limit":MonitorScale.boost,
             "capture":["type":"Stdin","channels":16,"format":"F32_LE"] as [String:Any],
             "playback":["type":"File","filename":output.path,"channels":20,"format":"F32_LE"] as [String:Any]
         ] as [String:Any]
@@ -206,7 +206,7 @@ extension Engine {
         }
         let source = samples.withUnsafeBytes { Data($0) }
         var last: Float?
-        for (index,db) in [profile.levelDB,-24.5,-80,0,-15.5].enumerated() {
+        for (index,db) in [profile.levelDB,-24.5,-80,0,6,12,0,-15.5].enumerated() {
             if index > 0 { try engine.setLevel(db) }
             try pipe.fileHandleForWriting.write(contentsOf:source)
             let size = (index+1)*frames*20*4
