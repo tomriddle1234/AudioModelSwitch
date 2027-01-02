@@ -41,13 +41,13 @@ enum DSP {
         }
 
         // Fold first, before applying the EQ of each physical loudspeaker.
-        let active = mode.outputs.map { $0 - 1 }
+        let active = mode.buses.map { $0 - 1 }
         let mains = active.filter { $0 != 3 }
         var layout = [Int: [Object]]()
         for i in mains { layout[i] = [source(i, profile.levelDB)] }
         let foldedDB = profile.levelDB + fold
         switch mode {
-        case .stereo, .stereo21,
+        case .stereo, .recording, .stereo21,
              .rear where profile.surroundFeed:
             let first = mode == .rear ? 4 : 0
             for side in 0...1 {
@@ -84,21 +84,25 @@ enum DSP {
         }
 
         var output = [Int: [Object]]()
-        for i in mains { output[i] = [source(i)] }
+        let ports = mode == .recording ? Wiring.phones : Wiring.speakers
+        func port(_ bus: Int) -> Int { ports[bus] - 1 }
+        for i in mains { output[port(i)] = [source(i)] }
         if mode.usesSub {
             var sub = [source(3, bass.lfeDB, invert: bass.polarityInverted)]
             if management { sub.append(source(6, bass.bassDB, invert: bass.polarityInverted)) }
-            output[3] = sub
+            output[port(3)] = sub
         }
         mix("UMC1820", management ? 7 : 6, 20, output)
 
         if mode.usesSub && bass.delayMs > 0 {
-            apply([3], "SubDelay", "Delay", ["delay": bass.delayMs, "unit": "ms", "subsample": true])
+            apply([port(3)], "SubDelay", "Delay", ["delay": bass.delayMs, "unit": "ms", "subsample": true])
         }
         if profile.eq {
-            let room = try JSONDecoder().decode([String: [[Double]]].self, from: Data(contentsOf: filtersURL))
+            let room = mode == .recording
+                ? ["HP_L":profile.headphones.left, "HP_R":profile.headphones.right]
+                : try JSONDecoder().decode([String: [[Double]]].self, from: Data(contentsOf: filtersURL))
             for i in active {
-                let key = ["L","R","C","Sub","BL","BR"][i]
+                let key = mode == .recording ? ["HP_L","HP_R"][i] : ["L","R","C","Sub","BL","BR"][i]
                 guard let entries = i == 3 ? bass.filters : room[key], entries.count <= 32 else {
                     throw StudioError.message("缺少或无法识别 \(key) 的校准数据。")
                 }
@@ -107,14 +111,14 @@ enum DSP {
                           (0.1...30).contains(band[1]), (-24...0).contains(band[2]) else {
                         throw StudioError.message("\(key) 的第 \(index + 1) 个校准滤波器无效。请检查频率、Q 值和增益，只允许削峰。")
                     }
-                    apply([i], "\(key)_\(index + 1)", "Biquad", [
+                    apply([port(i)], "\(key)_\(index + 1)", "Biquad", [
                         "type": "Peaking", "freq": band[0], "q": band[1], "gain": band[2]
                     ])
                 }
             }
         }
         // This last-resort digital ceiling does not replace gain staging or SPL calibration.
-        apply(active, "Safety", "Limiter", ["soft_clip": false, "clip_limit": -0.1])
+        apply(active.map(port), "Safety", "Limiter", ["soft_clip": false, "clip_limit": -0.1])
         return try JSONSerialization.data(withJSONObject: [
             "devices": devices, "mixers": mixers, "filters": filters, "pipeline": pipeline
         ], options: [.prettyPrinted, .sortedKeys])

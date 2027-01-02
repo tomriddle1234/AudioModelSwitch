@@ -4,6 +4,26 @@ import Darwin
 enum Assets {
     static let root = Bundle.main.resourceURL!
     static let filters = root.appendingPathComponent("filters.json")
+    // Keep the measured physical port until an explicit wiring confirmation.
+    static let measured: Bass = {
+        let url = root.appendingPathComponent("T10-measured.json")
+        guard let data = try? Data(contentsOf:url),
+              let b = try? JSONDecoder().decode(Bass.self,from:data), b.outputChannel == 4
+        else { return Bass() }
+        return b
+    }()
+    static let migratedPreview = try? migratedBass()
+    static func migratedBass() throws -> Bass {
+        guard measured.outputChannel == 4 else { throw StudioError.message("缺少 T10 原始实测档。") }
+        var b = measured
+        b.outputChannel = Wiring.sub
+        return try calibration(from:JSONEncoder().encode(b))
+    }
+    static func headphoneEQ(from data: Data) throws -> HeadphoneEQ {
+        let eq = try JSONDecoder().decode(HeadphoneEQ.self,from:data)
+        _ = try DSP.config(Profile(mode:.recording, headphones:eq), filtersURL:filters)
+        return eq
+    }
     static let executable = root.appendingPathComponent("camilladsp")
     static let workspace = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("AudioModelSwitchPro", isDirectory: true)
@@ -12,10 +32,10 @@ enum Assets {
     }
     static func calibration(from data: Data) throws -> Bass {
         let b = try JSONDecoder().decode(Bass.self, from: data)
-        guard let db = b.trimDB, (-60 ... -3).contains(db), (40...160).contains(b.crossover),
+        guard b.outputChannel == Wiring.sub, let db = b.trimDB, (-60 ... -3).contains(db), (40...160).contains(b.crossover),
               (0...100).contains(b.delayMs), (-60...10).contains(b.lfeDB),
               (-60...10).contains(b.bassDB) else {
-            throw StudioError.message("请导入已实测的 T10 校准档，4 路衰减须在 −60 到 −3 dB 之间。")
+            throw StudioError.message("请导入已实测的 T10 校准档（outputChannel 为 8），8 路衰减须在 −60 到 −3 dB 之间。")
         }
         _ = try DSP.config(Profile(mode: .stereo21, bass: b), filtersURL: filters)
         return b
@@ -81,7 +101,15 @@ final class Engine {
     }
 
     func apply(_ p: Profile) throws {
-        if p.mode.usesSub && p.bass.trimDB == nil { throw StudioError.message("请先导入 T10 校准档") }
+        if p.mode.usesSub && !p.bass.ready { throw StudioError.message("请先导入 T10 校准档") }
+        guard device == nil || proc != nil else {
+            throw StudioError.message("上次设备恢复未完成，请先断开并核对声卡。")
+        }
+        // Protect speakers before even waiting for the external config check.
+        if p.mode == .recording {
+            if let device { try device.beginRecording() }
+            else { device = try Hardware.prepare(p) }
+        }
         let cfg = try DSP.config(p, filtersURL: Assets.filters)
         let dir = fm.temporaryDirectory.appendingPathComponent("AMS-"+UUID().uuidString)
         try fm.createDirectory(at: dir, withIntermediateDirectories: false,
@@ -97,11 +125,11 @@ final class Engine {
             try check.run()
             check.waitUntilExit()
             guard check.terminationStatus == 0 else { throw StudioError.message("CamillaDSP 拒绝该配置") }
-            if let device {
+            if let device, proc != nil {
                 try device.silenceSub()
                 terminateDSP()
                 try device.reconfigure(p)
-            } else {
+            } else if device == nil {
                 device = try Hardware.prepare(p)
             }
             folder = dir
@@ -123,11 +151,11 @@ final class Engine {
         }
     }
 
-    func stop() throws {
+    func stop(afterFailure: Bool = false) throws {
         let state = device
         try? state?.silenceSub()
         terminateDSP()
-        try state?.restore()
+        try state?.restore(afterFailure: afterFailure)
         device = nil
     }
 }

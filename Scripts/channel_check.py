@@ -39,7 +39,7 @@ def build(wav, output, ffmpeg):
         label((1210,69),f'0{n+1}    /    05',24,muted,'rm')
         label((65,275),speakers[active],170,mint)
         label((70,423),names[active],55)
-        label((72,510),f'UMC1820     •     OUT  0{active+1}',23,muted)
+        label((72,510),f'UMC1820     •     OUT  0{[1,2,7,8,5,6][active]}',23,muted)
         for i in range(5):
             d.rounded_rectangle((72+i*89,565,147+i*89,570),2,fill=mint if i==n else '#263849')
         d.ellipse((737,134,1143,540),outline='#263849',width=2)

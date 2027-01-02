@@ -14,13 +14,19 @@ struct DeviceStatus {
 }
 
 enum Mode: String, CaseIterable, Codable, Identifiable {
-    case stereo, five, surround51, phantom41, stereo21, rear
+    case stereo, recording, five, surround51, phantom41, stereo21, rear
     var id: String { rawValue }
     var usesSub: Bool { self == .surround51 || self == .phantom41 || self == .stereo21 }
     var index: Int { Self.allCases.firstIndex(of: self)! }
-    var tag: String { ["2.0","5.0","5.1","4.1","2.1","Ls Rs"][index] }
-    var title: String { ["日常立体声","五声道","六声道监听","虚拟中置","立体声分频","仅环绕"][index] }
-    var outputs: [Int] { [[1,2],[1,2,3,5,6],[1,2,3,4,5,6],[1,2,4,5,6],[1,2,4],[5,6]][index] }
+    var tag: String { ["2.0","REC","5.0","5.1","4.1","2.1","Ls Rs"][index] }
+    var title: String { ["日常立体声","录音模式","五声道","六声道监听","虚拟中置","立体声分频","仅环绕"][index] }
+    // One-based BlackHole buses in standard 5.1 order.
+    var buses: [Int] { [[1,2],[1,2],[1,2,3,5,6],[1,2,3,4,5,6],[1,2,4,5,6],[1,2,4],[5,6]][index] }
+}
+enum Wiring {
+    static let speakers = [1, 2, 7, 8, 5, 6]
+    static let sub = speakers[3]
+    static let phones = [3, 4]
 }
 struct Bass: Codable, Equatable {
     var crossover: Double = 80
@@ -30,6 +36,13 @@ struct Bass: Codable, Equatable {
     var bassDB: Double = 0
     var filters: [[Double]] = []
     var trimDB: Double? = nil
+    var outputChannel: Int? = nil
+    var ready: Bool { outputChannel == Wiring.sub && trimDB != nil }
+}
+struct HeadphoneEQ: Codable, Equatable {
+    var left: [[Double]] = []
+    var right: [[Double]] = []
+    var isFlat: Bool { left.isEmpty && right.isEmpty }
 }
 struct Profile: Codable, Equatable {
     var mode: Mode = .five
@@ -38,4 +51,5 @@ struct Profile: Codable, Equatable {
     var surroundFeed = false
     var levelDB: Double = 0
     var manageBass = false
+    var headphones = HeadphoneEQ()
 }

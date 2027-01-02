@@ -49,7 +49,7 @@ private struct ChannelMap: View {
             let w = box.size.width, h = box.size.height
             let origin = CGPoint(x:w*0.5,y:h*0.6)
             let xy: [CGPoint] = [CGPoint(x:w*0.19,y:h*0.25),CGPoint(x:w*0.81,y:h*0.25),
-                                 CGPoint(x:w*0.5,y:h*0.17),CGPoint(x:w*0.84,y:h*0.56),
+                                 CGPoint(x:w*0.5,y:h*0.17),CGPoint(x:w*0.16,y:h*0.56),
                                  CGPoint(x:w*0.21,y:h*0.82),CGPoint(x:w*0.79,y:h*0.82)]
             ZStack {
                 ForEach([0.46,0.84,1.23], id:\.self) { ratio in
@@ -57,8 +57,8 @@ private struct ChannelMap: View {
                         .frame(width:h*ratio,height:h*ratio).position(origin)
                 }
                 ForEach(0..<6,id:\.self) { i in
-                    let on = p.mode.outputs.contains(i+1)
-                    let color = on ? (i == 3 && p.bass.trimDB == nil ? warm : accent) : Color.white.opacity(0.28)
+                    let on = p.mode != .recording && p.mode.buses.contains(i+1)
+                    let color = on ? (i == 3 && !p.bass.ready ? warm : accent) : Color.white.opacity(0.28)
                     Path { line in line.move(to:origin); line.addLine(to:xy[i]) }
                         .stroke(color.opacity(on ? 0.5 : 0.28),style:StrokeStyle(lineWidth:1.3,dash:on ? []:[3,5]))
                     HStack(spacing:6) {
@@ -70,7 +70,7 @@ private struct ChannelMap: View {
                         .overlay(RoundedRectangle(cornerRadius:9).stroke(color.opacity(0.65)))
                         .background(color.opacity(0.10)).clipShape(RoundedRectangle(cornerRadius:9)).position(xy[i])
                 }
-                Image(systemName:"person.fill").font(.system(size:18))
+                Image(systemName:p.mode == .recording ? "headphones":"person.fill").font(.system(size:18))
                     .frame(width:38,height:38).foregroundColor(.white)
                     .background(Circle().fill(Color(white:0.20))).position(origin)
             }
@@ -84,8 +84,11 @@ struct Panel: View {
     private var profile: Profile { session.profile }
     private var mode: Mode { profile.mode }
     private var bass: Bass { profile.bass }
+    private var recording: Bool { mode == .recording }
+    private var eqName: String { recording ? "耳机校正 EQ" : "校正 EQ" }
     private var routing: String {
         switch mode {
+        case .recording: return "UMC1820 录音输入保持独立。DAW 返听送 BlackHole 1/2，耳机监听省略 LFE。"
         case .stereo: return "仅输出左右主箱。多声道的中置、环绕折入左右，省略 LFE。"
         case .five: return "五只音箱独立全频输出，省略 LFE。双声道素材保留原声。"
         case .surround51: return "五路独立输出。独立 LFE 限带 120 Hz，低频管理可选。"
@@ -101,12 +104,18 @@ struct Panel: View {
             VStack(alignment:.leading,spacing:17) {
                 header
                 HStack(spacing:18) {
-                    ChannelMap(p:profile)
-                    outputTable
+                    if recording { headphonePanel }
+                    else {
+                        ChannelMap(p:profile)
+                        outputTable
+                    }
                 }.frame(height:252)
                 options
-                if mode == .stereo || mode == .stereo21 || mode == .phantom41 || (mode == .rear && profile.surroundFeed) || (mode.usesSub && (profile.manageBass || bass.lfeDB > 0)) {
-                    Label("多路相加可能削波。播放高电平素材前请留出余量，缩混时可先选 −9 dB。",systemImage:"info.circle")
+                if mode == .recording {
+                    Label("PHONES 选 3/4，MIX 拧到 PB。硬件直通可绕过静音，切回音箱前请先关麦克风返听。",systemImage:"exclamationmark.triangle")
+                        .font(.system(size:12)).foregroundColor(warm)
+                } else if mode == .stereo || mode == .stereo21 || mode == .phantom41 || (mode == .rear && profile.surroundFeed) || (mode.usesSub && (profile.manageBass || bass.lfeDB > 0)) {
+                    Label("多路相加可能削波。带炮模式建议从 −12 dB 开始，折混时请预留余量。",systemImage:"info.circle")
                         .font(.system(size:12)).foregroundColor(faint)
                 }
                 Spacer(minLength:0)
@@ -167,11 +176,45 @@ struct Panel: View {
                 Text(mode.tag).foregroundColor(accent).font(.system(size:29,weight:.bold,design:.rounded))
                 Text(mode.title).font(.system(size:24,weight:.bold))
                 Spacer()
-                Text("房间 EQ").font(.system(size:14,weight:.semibold))
-                Toggle("房间 EQ",isOn:Binding(get:{profile.eq},set:{_ in session.toggleEQ()}))
-                    .labelsHidden().toggleStyle(.switch).disabled(session.busy)
+                HStack(spacing:10) {
+                    Image(systemName:"slider.horizontal.3")
+                    Text(eqName).font(.system(size:16,weight:.semibold))
+                    Text(profile.eq ? "已开启" : "已关闭").font(.system(size:14,weight:.medium))
+                        .foregroundColor(profile.eq ? accent : warm)
+                    Toggle(eqName,isOn:Binding(get:{profile.eq},set:{ value in
+                        if value != session.profile.eq { session.toggleEQ() }
+                    })).labelsHidden().toggleStyle(.switch).disabled(session.busy)
+                }.padding(.horizontal,14).padding(.vertical,8)
+                    .background(RoundedRectangle(cornerRadius:12).fill((profile.eq ? accent : warm).opacity(0.10)))
+                    .help(recording ? "仅处理耳机返听，未导入时保持平直" : "按模式单独记忆。关闭后保留分频、延时和保护。")
             }
             Text(routing).foregroundColor(Color.white.opacity(0.74)).font(.system(size:14))
+        }
+    }
+    private var headphonePanel: some View {
+        HStack(spacing:18) {
+            VStack(spacing:16) {
+                Image(systemName:"headphones").font(.system(size:48)).foregroundColor(accent)
+                Text("PHONES   3 / 4").font(.system(size:22,weight:.semibold,design:.rounded))
+                Text("立体声返听  ·  不处理录音输入").foregroundColor(faint)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                .background(RoundedRectangle(cornerRadius:14).fill(accent.opacity(0.05)))
+            VStack(alignment:.leading,spacing:17) {
+                Text("耳机输出").font(.headline)
+                ForEach(0..<2,id:\.self) { i in
+                    let bands = i == 0 ? profile.headphones.left : profile.headphones.right
+                    Divider()
+                    HStack {
+                        Text(i == 0 ? "03    左耳 L" : "04    右耳 R")
+                        Spacer()
+                        EQSlot(speaker:i == 0 ? "左耳" : "右耳",on:true,enabled:profile.eq,bands:bands)
+                    }
+                }
+                Divider()
+                Text(!profile.eq ? "校正旁通" : profile.headphones.isFlat ? "平直 · 未设置耳机滤波" : "耳机专用参数已启用")
+                    .foregroundColor(profile.eq ? accent : warm)
+                Text("音箱的房间 EQ 不送入耳机").font(.callout).foregroundColor(faint)
+            }.padding(.horizontal,8).frame(width:249)
         }
     }
     private var outputTable: some View {
@@ -179,15 +222,15 @@ struct Panel: View {
             HStack {
                 Text("输出").frame(width:78,alignment:.leading)
                 Spacer()
-                Text("系统 dB").frame(width:78,alignment:.trailing)
+                Text("目标 dB").frame(width:78,alignment:.trailing)
                 Text("EQ").frame(width:64,alignment:.trailing)
             }.foregroundColor(faint).font(.system(size:12,weight:.medium)).frame(height:29)
             ForEach(0..<6,id:\.self) { i in
-                let on = mode.outputs.contains(i+1)
+                let on = mode != .recording && mode.buses.contains(i+1)
                 let entries = i == 3 ? bass.filters : (room[["L","R","C","SUB","BL","BR"][i]] ?? [])
                 Rectangle().fill(hairline).frame(height:1)
                 HStack(spacing:8) {
-                    Text("0\(i+1)").foregroundColor(faint).font(.system(size:12,design:.monospaced))
+                    Text("0\(Wiring.speakers[i])").foregroundColor(faint).font(.system(size:12,design:.monospaced))
                     Text(label[i]).fontWeight(.semibold)
                     Spacer()
                     Text(i == 3 ? (bass.trimDB.map(db) ?? "待测"):trims[i]).monospacedDigit()
@@ -200,10 +243,15 @@ struct Panel: View {
         VStack(alignment:.leading,spacing:14) {
             HStack {
                 Text("监听电平").fontWeight(.medium)
-                Picker("监听电平", selection:Binding(get:{profile.levelDB},set:{v in session.change{$0.levelDB=v}})) {
+                Picker("监听电平", selection:Binding(get:{profile.levelDB},set:{v in session.change{ if $0.mode == .recording { $0.phonesDB=v } else { $0.levelDB=v } }})) {
                     ForEach([0.0,-3,-6,-9,-12,-20],id:\.self) { v in Text("\(Int(v)) dB").tag(v) }
                 }.labelsHidden().frame(width:92)
                 Spacer()
+                if mode.usesSub {
+                    Toggle("上游已加 10 dB",isOn:Binding(get:{session.prefs.upstreamLFE == true},
+                        set:{v in session.change{$0.upstreamLFE=v}}))
+                        .help("仅当解码器或 DAW 已给独立 LFE 加 10 dB 时开启。重定向低频不受影响。")
+                }
                 if mode == .rear {
                     Picker("信号源",selection:Binding(get:{profile.surroundFeed},set:{v in session.change{$0.surroundFeed=v}})){
                         Text("独听 Ls / Rs").tag(false)
@@ -212,9 +260,14 @@ struct Panel: View {
                 } else if mode == .phantom41 || mode == .surround51 {
                     Toggle("主箱低频管理",isOn:Binding(get:{profile.manageBass},set:{v in session.change{$0.manageBass=v}}))
                 } else if mode == .stereo21 {
-                    Text("Linkwitz–Riley  ·  24 dB/oct").foregroundColor(faint)
+                    Text("LR4  ·  24 dB/oct").foregroundColor(faint)
                 } else {
-                    Text("主声道全频  ·  低音炮关闭").foregroundColor(faint)
+                    if mode == .recording {
+                        Text(session.active?.mode == .recording && !session.busy
+                             ? "耳机 3/4  ·  六路音箱已静音" : "耳机 3/4  ·  等待确认音箱静音")
+                    } else {
+                        Text("主声道全频  ·  低音炮关闭").foregroundColor(faint)
+                    }
                 }
             }
             HStack {
@@ -222,12 +275,17 @@ struct Panel: View {
                     if profile.manageBass || mode == .stereo21 {
                         Text("\(Int(bass.crossover)) Hz\(bass.trimDB == nil ? " 候选":"")  ·  重定向 \(db(bass.bassDB)) dB  ·")
                     }
-                    Text("LFE \(db(bass.lfeDB)) dB  ·  \(bass.polarityInverted ? "反相":"正相")  ·  \(db(bass.delayMs)) ms")
+                    Text("LFE \(bass.lfeDB > 0 ? "+" : "")\(db(bass.lfeDB)) dB  ·  \(bass.polarityInverted ? "反相":"正相")  ·  \(db(bass.delayMs)) ms")
                 } else {
                     Text("系统默认输出    \(session.status.defaultName)")
                 }
                 Spacer()
-                Text(bass.trimDB == nil ? "T10 未校准":"T10 已导入").foregroundColor(bass.trimDB == nil ? warm:accent)
+                if recording {
+                    Text("耳机电平独立保存").foregroundColor(accent)
+                } else {
+                    Text(!bass.ready ? "T10 · 8 路待确认" : session.prefs.bass == Assets.migratedPreview ? "T10 · 沿用原测量" : "T10 · 已导入")
+                        .foregroundColor(bass.ready ? accent:warm)
+                }
             }.foregroundColor(faint)
         }.font(.system(size:13)).padding(15).background(RoundedRectangle(cornerRadius:12).fill(Color.white.opacity(0.04))).disabled(session.busy)
     }
@@ -244,7 +302,17 @@ struct Panel: View {
                 Spacer()
             }.frame(height:37)
             HStack(spacing:12) {
-                Button("导入 T10 校准…"){session.loadCalibration()}.disabled(session.running || session.busy)
+                if recording {
+                    Button("导入耳机 EQ…"){session.loadHeadphones()}.disabled(session.running || session.busy)
+                    if !profile.headphones.isFlat {
+                        Button("恢复平直"){session.change{$0.headphones = nil}}.disabled(session.running || session.busy)
+                    }
+                } else {
+                    if !bass.ready {
+                        Button("核对 7/8 接线"){session.useMeasuredBass()}.disabled(session.running || session.busy)
+                    }
+                    Button("导入 T10…"){session.loadCalibration()}.disabled(session.running || session.busy)
+                }
                 Button("导出路由…"){session.exportConfig()}.disabled(session.locked || session.busy)
                 if !session.status.loopbackOK {
                     Button("配置设备…") { Self.setup() }

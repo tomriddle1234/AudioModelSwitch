@@ -11,6 +11,13 @@ private final class MockIO: MonitorIO {
     var muted = true
     var db = 0.0
     var canWrite = true
+    var silent = Set<Int>()
+    func channelMuted(_ device: OutputDevice, _ port: Int) throws -> Bool { silent.contains(port) }
+    func setChannelMute(_ device: OutputDevice, _ port: Int, _ value: Bool) throws {
+        precondition([1,2,5,6,7].contains(port))
+        if value { silent.insert(port) } else { silent.remove(port) }
+    }
+    func checkPhones(_ device: OutputDevice) throws { precondition(device == umc) }
     var changes = [String]()
     func device(_ name: String) throws -> OutputDevice { name == Hardware.physical ? umc : hole }
     func current() throws -> OutputDevice { selected ?? umc }
@@ -53,6 +60,7 @@ struct HardwareTests {
         }
         let main = Profile()
         var sub = Profile(mode: .surround51)
+        sub.bass.outputChannel = 8
         let io = MockIO()
         for bad in [nil, -60.1, -2.9, 0, .infinity, .nan] as [Double?] {
             sub.bass.trimDB = bad
@@ -60,6 +68,15 @@ struct HardwareTests {
         }
         precondition(io.changes.isEmpty)
         sub.bass.trimDB = -26
+        let migration = MockIO()
+        migration.muted = false
+        reject { try Hardware.checkMigration(io:migration) }
+        migration.muted = true
+        try Hardware.checkMigration(io:migration)
+        var old = sub
+        old.bass.outputChannel = 4
+        reject { _ = try Hardware.prepare(old,io:migration) }
+        precondition(migration.changes.isEmpty)
         let session = try Hardware.prepare(main, io: io)
         precondition(io.selected == nil && io.muted)
         try session.engage()
@@ -85,6 +102,39 @@ struct HardwareTests {
         reject { try session.reconfigure(sub) }
         precondition(writes == io.changes.count)
 
+        let phones = MockIO()
+        phones.silent = [5]
+        let rec = Profile(mode: .recording)
+        let monitor = try Hardware.prepare(rec, io: phones)
+        try monitor.engage()
+        precondition(phones.silent == [1,2,5,6,7] && phones.muted)
+        try monitor.reconfigure(main)
+        try monitor.engage()
+        precondition(phones.silent == [5])
+        try monitor.reconfigure(rec)
+        try monitor.engage()
+        phones.silent.remove(7)
+        reject { try monitor.verify() }
+        try monitor.restore(afterFailure: true)
+        precondition(phones.silent == [1,2,5,6,7] && phones.muted)
+
+        let swap = MockIO()
+        swap.db = -31.5
+        var measured = sub
+        measured.bass.trimDB = -38
+        let linked = try Hardware.prepare(measured,io:swap)
+        try linked.engage()
+        precondition(!swap.muted && swap.db == -38)
+        try linked.beginRecording()
+        precondition(swap.muted && swap.silent == [1,2,5,6,7])
+        try linked.reconfigure(rec)
+        try linked.engage()
+        try linked.reconfigure(measured)
+        precondition(swap.muted && swap.silent == [1,2,5,6,7])
+        try linked.engage()
+        precondition(!swap.muted && swap.silent.isEmpty)
+        try linked.restore()
+        precondition(swap.muted && swap.db == -31.5)
         let stopped = MockIO()
         let notReady = try Hardware.prepare(sub, io: stopped)
         stopped.stream = false

@@ -1,4 +1,5 @@
 {
+  "outputChannel": 8,
   "trimDB": null,
   "crossover": 80,
   "polarityInverted": false,

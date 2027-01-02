@@ -55,13 +55,13 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add("显示面板",#selector(showPanel))
         menu.addItem(.separator())
         for mode in Mode.allCases {
-            let lock = mode.usesSub && session.profile.bass.trimDB == nil
-            let item = add("\(mode.tag)   \(mode.title)" + (lock ? "  ·  待校准":""),#selector(selectMode(_:)),!session.busy && !(lock && session.running))
+            let lock = mode.usesSub && !session.prefs.selectedBass.ready
+            let item = add("\(mode.tag)   \(mode.title)" + (lock ? "  ·  待确认":""),#selector(selectMode(_:)),!session.busy && !(lock && session.running))
             item.tag = mode.index
             item.state = mode == session.profile.mode ? .on:.off
         }
         menu.addItem(.separator())
-        add("房间 EQ",#selector(toggleEQ),!session.busy).state = session.profile.eq ? .on:.off
+        add(session.profile.mode == .recording ? "耳机校正 EQ" : "校正 EQ",#selector(toggleEQ),!session.busy).state = session.profile.eq ? .on:.off
         if session.running {
             add("断开并恢复默认输出",#selector(stop))
         } else {
@@ -111,10 +111,10 @@ struct Launcher {
         if args.first == "--validate" {
             for mode in Mode.allCases {
                 for eq in [false,true] {
-                    _ = try DSP.config(Profile(mode:mode,eq:eq),filtersURL:Assets.filters)
+                    _ = try DSP.config(Profile(mode:mode,eq:eq,bass:Assets.migratedBass()),filtersURL:Assets.filters)
                 }
             }
-            print("6 modes × EQ on/off. Packaged room filters valid.")
+            print("7 modes × EQ on/off. Packaged room filters valid.")
             return
         }
         if args.first == "--preview", args.count == 2 {
@@ -151,6 +151,8 @@ struct Launcher {
                     saved = try JSONDecoder().decode(Preferences.self, from:data)
                 }
                 saved.bass = b
+                saved.upstreamLFE = false
+                saved.levelDB = min(-12, saved.levelDB)
                 store.set(try JSONEncoder().encode(saved),forKey:Session.key)
                 guard store.synchronize() else {exit(3)}
                 print("已保存校准档，未启动播放。")

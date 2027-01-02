@@ -90,10 +90,11 @@ import Foundation
         // Expected output numbers (one-based) for each individual input L R C LFE Ls Rs.
         let layouts: [(Mode, Bool, [[Int]])] = [
             (.stereo,     false, [[1],[2],[1,2],[],[1],[2]]),
-            (.five,       false, [[1],[2],[3],[],[5],[6]]),
-            (.surround51, false, [[1],[2],[3],[4],[5],[6]]),
-            (.phantom41,  false, [[1],[2],[1,2],[4],[5],[6]]),
-            (.stereo21,   false, [[1,4],[2,4],[1,2,4],[4],[1,4],[2,4]]),
+            (.recording,  false, [[3],[4],[3,4],[],[3],[4]]),
+            (.five,       false, [[1],[2],[7],[],[5],[6]]),
+            (.surround51, false, [[1],[2],[7],[8],[5],[6]]),
+            (.phantom41,  false, [[1],[2],[1,2],[8],[5],[6]]),
+            (.stereo21,   false, [[1,8],[2,8],[1,2,8],[8],[1,8],[2,8]]),
             (.rear,       false, [[],[],[],[],[5],[6]]),
             (.rear,       true,  [[5],[6],[5,6],[],[5],[6]])
         ]
@@ -108,7 +109,7 @@ import Foundation
                     precondition(seen.sorted() == expected, "\(mode) in \(i) got \(seen), expected \(expected)")
                     if !eq && mode != .stereo21 && i != 3 {
                         for d in expected {
-                            let isFold = (i == 2 && d != 3) || (i > 3 && (d <= 2 || feed))
+                            let isFold = (i == 2 && d != 7) || (i > 3 && (d <= 2 || mode == .recording || feed))
                             close(Double(samples[d-1] / amplitude), isFold ? 1 / sqrt(2) : 1, "fold")
                         }
                     }
@@ -119,46 +120,66 @@ import Foundation
             var p = Profile(mode:mode, eq:false, manageBass:true)
             p.bass.crossover = 90
             let samples = try render(p,0)
-            let hi = impulse(samples,0), lo = impulse(samples,3)
+            let hi = impulse(samples,0), lo = impulse(samples,7)
             close(magnitude(hi,90),0.5,"LR4 high")
             close(magnitude(lo,90),0.5,"LR4 low")
             for hz in [35.0,90,145,600] {
                 close(magnitude(zip(hi,lo).map(+),hz),1,"LR4 sum")
             }
-            let lfe = impulse(try render(p,3),3)
+            let lfe = impulse(try render(p,3),7)
             close(magnitude(lfe,120),1/sqrt(2),"LFE independent 120 Hz")
             p.bass.lfeDB = 10
             p.bass.bassDB = -6
             p.bass.delayMs = 5
             p.bass.polarityInverted = true
-            let delayed = impulse(try render(p,3),3)
+            let delayed = impulse(try render(p,3),7)
             for j in 0..<1500 {
                 close(delayed[j], j < 240 ? 0.0 : -sqrt(10)*lfe[j-240], "sub polarity + delay")
             }
-            close(magnitude(impulse(try render(p,0),3),90),0.5 * pow(10,-6.0/20),"redirect gain")
+            close(magnitude(impulse(try render(p,0),7),90),0.5 * pow(10,-6.0/20),"redirect gain")
         }
 
         var p = Profile(mode:.five, eq:true)
         let room = try JSONDecoder().decode([String:[[Double]]].self, from:Data(contentsOf:filters))
         for (index,key) in ["L","R","C","","BL","BR"].enumerated() where !key.isEmpty {
             let bands = room[key]!
-            let samples = impulse(try render(p,index),index)
+            let samples = impulse(try render(p,index),index == 2 ? 6 : index)
             for band in bands {
                 close(magnitude(samples,band[0]),response(bands, at:band[0]),"EQ \(key)")
             }
         }
+        var rec = Profile(mode:.recording,eq:true)
+        let flat = try render(rec,0)
+        close(magnitude(impulse(flat,2),91),1,"REC ignores room EQ")
+        rec.headphones = HeadphoneEQ(left:[[123,1,-4]],right:[[640,2,-6]])
+        close(magnitude(impulse(try render(rec,0),2),123),pow(10,-4.0/20),"phones L")
+        close(magnitude(impulse(try render(rec,1),3),640),pow(10,-6.0/20),"phones R")
+        rec.eq = false
+        let dryPhones = try render(rec,0)
+        precondition(dryPhones == flat)
+        var source = try JSONDecoder().decode(Bass.self,from:Data(contentsOf:URL(fileURLWithPath:"Resources/T10-measured.json")))
+        precondition(!source.ready)
+        source.outputChannel = 8
+        var actual = Profile(mode:.stereo21,eq:true,bass:source,levelDB:-12)
+        let calibrated = try render(actual,0)
+        actual.eq = false
+        let dry = try render(actual,0)
+        close(magnitude(impulse(calibrated,7),49)/magnitude(impulse(dry,7),49),pow(10,-6.5/20),"measured 49 Hz EQ")
+        close(magnitude(impulse(dry,7),75),0.5*pow(10,(-12.0+3.5)/20),"75 Hz LR4 + redirect trim")
+        let lfeIn = try render(actual,3)
+        close(magnitude(impulse(lfeIn,7),120),pow(10,(-12.0+9.6)/20)/sqrt(2),"LFE trim after transfer",tolerance:0.001)
         var redirected = Profile(mode:.stereo21, eq:true)
         redirected.bass.filters = [[65, 1.5, -4]]
-        let subEQ = impulse(try render(redirected,0),3)
+        let subEQ = impulse(try render(redirected,0),7)
         redirected.eq = false
-        let subDry = impulse(try render(redirected,0),3)
+        let subDry = impulse(try render(redirected,0),7)
         close(magnitude(subEQ,65)/magnitude(subDry,65),pow(10,-4.0/20),"sub EQ only")
         let rear = Profile(mode:.rear, eq:true, surroundFeed:true)
         let rearCenter = impulse(try render(rear,2),4)
         close(magnitude(rearCenter,67),response(room["BL"]!,at:67)/sqrt(2),"rear EQ after fold")
         p.eq = false
         p.levelDB = -6
-        close(Double(try render(p,2)[2]/amplitude),pow(10,-6.0/20),"master")
+        close(Double(try render(p,2)[6]/amplitude),pow(10,-6.0/20),"master")
         p = Profile(mode:.stereo,eq:false)
         close(Double(try render(p,-1,1)[0]),pow(10,-0.1/20),"peak ceiling")
         p.levelDB = 1
@@ -166,6 +187,6 @@ import Foundation
         p = Profile(mode:.stereo21)
         p.bass.filters = [[80,1,4]]
         precondition((try? DSP.config(p,filtersURL:filters)) == nil)
-        print("CamillaDSP offline tests passed. 14 layouts/EQ states, all 16 inputs and 20 outputs, LR4, LFE, polarity, delay, EQ, level and peak ceiling.")
+        print("CamillaDSP offline tests passed. 16 layouts/EQ states, all 16 inputs and 20 outputs, LR4, LFE, polarity, delay, EQ, level and peak ceiling.")
     }
 }

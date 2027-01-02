@@ -1,0 +1,17 @@
+{
+  "measuredOn": "2027-01-02",
+  "outputChannel": 4,
+  "trimDB": -38,
+  "crossover": 75,
+  "polarityInverted": false,
+  "delayMs": 0.8,
+  "bassDB": 3.5,
+  "lfeDB": 9.6,
+  "filters": [
+    [
+      49,
+      4.5,
+      -6.5
+    ]
+  ]
+}

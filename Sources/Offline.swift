@@ -9,16 +9,46 @@ enum Offline {
             precondition(session.locked == m.usesSub && session.profile.eq)
             session.toggleEQ()
             precondition(!session.profile.eq)
-            session.select(Mode.allCases[(m.index+1)%6])
+            session.select(Mode.allCases[(m.index+1)%Mode.allCases.count])
             precondition(session.profile.eq)
             session.select(m)
             precondition(!session.profile.eq)
             session.toggleEQ()
         }
+        precondition(!Assets.measured.ready && Assets.measured.outputChannel == 4)
+        let transferred = try Assets.migratedBass()
+        precondition(transferred.ready && transferred.crossover == 75 && transferred.delayMs == 0.8)
+        precondition(transferred.trimDB == -38 && transferred.filters == [[49,4.5,-6.5]])
+        precondition(transferred.lfeDB == 9.6 && transferred.bassDB == 3.5)
+        let phones = try Assets.headphoneEQ(from: Data(#"{"left":[[100,1,-2]],"right":[]}"#.utf8))
+        precondition((try? Assets.headphoneEQ(from:Data(#"{"left":[[100,1,4]],"right":[]}"#.utf8))) == nil)
+        session.change { $0.mode = .recording; $0.headphones = phones }
+        precondition(session.profile.eq && session.profile.headphones == phones && session.profile.levelDB == -12)
+        session.change { $0.mode = .stereo21; $0.bass = transferred; $0.upstreamLFE = true }
+        precondition(abs(session.profile.bass.lfeDB + 0.4) < 1e-8 && session.profile.bass.bassDB == 3.5)
+        precondition(session.profile.headphones.isFlat && session.profile.levelDB == -12)
+        session.change { $0.upstreamLFE = false; $0.levelDB = -9 }
+        precondition(session.profile.bass.lfeDB == 9.6 && session.profile.levelDB == -9)
+        session.select(.five)
+        precondition(session.profile.levelDB == -9)
+        session.select(.recording)
+        precondition(session.profile.levelDB == -12 && session.profile.headphones == phones)
+        session.toggleEQ()
+        let stored = try JSONDecoder().decode(Preferences.self,from:JSONEncoder().encode(session.prefs))
+        precondition(!stored.profile.eq && stored.profile.headphones == phones)
+        session.select(.five)
+        precondition(session.profile.eq)
+        let legacy = Data(#"{"mode":"five","bypass":["stereo"],"bass":{"crossover":80,"polarityInverted":false,"delayMs":0,"lfeDB":0,"bassDB":0,"filters":[],"trimDB":-28},"surroundFeed":false,"manageBass":false,"levelDB":-6}"#.utf8)
+        var old = try JSONDecoder().decode(Preferences.self,from:legacy)
+        precondition(!old.selectedBass.ready && old.selectedBass.outputChannel == 4)
+        old.mode = .recording
+        precondition(old.profile.eq && old.profile.headphones.isFlat)
+        old.mode = .stereo
+        precondition(!old.profile.eq)
         let template = try Data(contentsOf:Assets.root.appendingPathComponent("bass.example.json"))
         precondition((try? Assets.calibration(from:template)) == nil)
         let b = Bass(crossover:75, polarityInverted:true, delayMs:1.2,
-                     lfeDB:4,bassDB:-4,filters:[[57,3,-2]],trimDB:-34)
+                     lfeDB:4,bassDB:-4,filters:[[57,3,-2]],trimDB:-34,outputChannel:8)
         let parsed = try Assets.calibration(from: JSONEncoder().encode(b))
         precondition(b == parsed)
         session.change { $0.bass = parsed; $0.levelDB = -9; $0.mode = .stereo21 }

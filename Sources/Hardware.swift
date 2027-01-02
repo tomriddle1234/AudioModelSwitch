@@ -17,6 +17,9 @@ protocol MonitorIO {
     func trim(_ device: OutputDevice) throws -> Double
     func mute(_ device: OutputDevice, _ value: Bool) throws
     func setTrim(_ device: OutputDevice, _ value: Double) throws
+    func channelMuted(_ device: OutputDevice, _ port: Int) throws -> Bool
+    func setChannelMute(_ device: OutputDevice, _ port: Int, _ value: Bool) throws
+    func checkPhones(_ device: OutputDevice) throws
     func select(_ device: OutputDevice) throws
 }
 
@@ -36,6 +39,32 @@ final class Hardware {
     private var changedDefault = false
     private var engaged = false
     private var closed = false
+    private var recording = false
+    private var savedMutes = [Int: Bool]()
+    private let mains = Wiring.speakers.filter { $0 != Wiring.sub }
+
+    // The sub has its own calibrated interlock. Keep the other five outputs
+    // muted until the replacement graph is live and verified.
+    private func silenceMains() throws {
+        var failure: Error?
+        for port in mains {
+            do {
+                if savedMutes[port] == nil {
+                    savedMutes[port] = try io.channelMuted(interface, port)
+                }
+                try io.setChannelMute(interface, port, true)
+            } catch { failure = error }
+        }
+        if let failure { throw failure }
+    }
+
+    private func restoreMains() throws {
+        for port in mains where savedMutes[port] == false {
+            try io.setChannelMute(interface, port, false)
+        }
+        savedMutes.removeAll()
+    }
+
 
     static func inspect() -> DeviceStatus {
         let io = HAL()
@@ -50,15 +79,28 @@ final class Hardware {
         let speaker = checkDevice(physical)
         let loop = checkDevice(virtual)
         let muted = speaker.flatMap { try? io.muted($0) }
-        if speaker != nil && muted == nil { notes.append("无法读取第 4 路静音状态") }
+        if speaker != nil && muted == nil { notes.append("无法读取第 8 路静音状态") }
         if let speaker, muted == false, (try? io.trim(speaker)) == 0 {
-            notes.append("注意，第 4 路为 0 dB，未静音")
+            notes.append("注意，第 8 路为 0 dB，未静音")
         }
         return DeviceStatus(interfaceOK: speaker != nil && muted != nil,
                             loopbackOK: loop != nil,
                             defaultName: (try? io.current().name) ?? "未知",
                             subMuted: muted ?? false,
                             detail: notes.isEmpty ? "48 kHz · L R C LFE Ls Rs" : notes.joined(separator: " · "))
+    }
+
+    static func checkMigration() throws {
+        let io = HAL()
+        try checkMigration(io:io)
+    }
+
+    static func checkMigration(io: MonitorIO) throws {
+        let d = try io.device(physical)
+        _ = try io.check(d, running:false)
+        guard try io.muted(d) else {
+            throw StudioError.message("请先在音频 MIDI 设置中静音第 8 路。")
+        }
     }
 
     static func prepare(_ profile: Profile) throws -> Hardware {
@@ -71,7 +113,7 @@ final class Hardware {
             try session.stage(profile)
             return session
         } catch {
-            try session.restore()
+            try session.restore(afterFailure: true)
             throw error
         }
     }
@@ -81,8 +123,8 @@ final class Hardware {
             throw StudioError.message("监听音量不能超过 0 dB")
         }
         if profile.mode.usesSub {
-            guard let db = profile.bass.trimDB, db.isFinite, (-60 ... -3).contains(db) else {
-                throw StudioError.message("低音炮尚未校准，不能启用第 4 路")
+            guard profile.bass.outputChannel == Wiring.sub, let db = profile.bass.trimDB, db.isFinite, (-60 ... -3).contains(db) else {
+                throw StudioError.message("低音炮尚未校准，不能启用第 8 路")
             }
             return db
         }
@@ -99,7 +141,7 @@ final class Hardware {
         _ = try io.check(bridge, running: false)
         beforeTrim = try io.trim(interface)
         beforeMuted = try io.muted(interface)
-        if !beforeMuted, let db = profile.bass.trimDB, (-60 ... -3).contains(db) {
+        if !beforeMuted, profile.bass.outputChannel == Wiring.sub, let db = profile.bass.trimDB, (-60 ... -3).contains(db) {
             allowPreviousSub = abs(beforeTrim - db) <= 0.05
         }
     }
@@ -107,8 +149,10 @@ final class Hardware {
     // Stage changes with the sub muted. In a mode transition BlackHole
     // remains the default even while the previous DSP process is stopped.
     private func stage(_ profile: Profile) throws {
+        recording = profile.mode == .recording
         targetTrim = try Self.checkedTrim(profile)
         try io.mute(interface, true)
+        if recording { try silenceMains() }
         let selected = changedDefault ? bridge : previous
         try validate(selected: selected, muted: true, running: false, checkTrim: false)
         if let db = targetTrim {
@@ -117,6 +161,13 @@ final class Hardware {
         }
         try validate(selected: selected, muted: true, running: false)
         readyForEngage = true
+    }
+
+    func beginRecording() throws {
+        guard !closed else { throw StudioError.message("监听会话已关闭") }
+        recording = true
+        try silenceSub()
+        try silenceMains()
     }
 
     func silenceSub() throws {
@@ -141,9 +192,17 @@ final class Hardware {
         guard try io.current() == selected else { throw StudioError.message("系统默认输出已改变") }
         _ = try io.check(interface, running: running)
         _ = try io.check(bridge, running: running)
-        guard try io.muted(interface) == muted else { throw StudioError.message("第 4 路静音状态已改变") }
+        guard try io.muted(interface) == muted else { throw StudioError.message("第 8 路静音状态已改变") }
+        if recording {
+            for port in mains {
+                guard try io.channelMuted(interface, port) else {
+                    throw StudioError.message("录音保护失效，第 \(port) 路未静音")
+                }
+            }
+            try io.checkPhones(interface)
+        }
         if checkTrim, let db = targetTrim, try abs(io.trim(interface) - db) > 0.05 {
-            throw StudioError.message("第 4 路衰减与校准不符")
+            throw StudioError.message("第 8 路衰减与校准不符")
         }
     }
 
@@ -157,6 +216,7 @@ final class Hardware {
                 try io.select(bridge)
             }
             try validate(selected: bridge, muted: true, running: true)
+            if !recording { try restoreMains() }
             if targetTrim != nil { try io.mute(interface, false) }
             engaged = true
             try verify()
@@ -175,22 +235,29 @@ final class Hardware {
         } catch {
             allowPreviousSub = false
             try? io.mute(interface, true)
+            if recording { try? silenceMains() }
             throw error
         }
     }
 
     // Only roll back changes we still own. Never bring a 0 dB sub back live,
     // or re-enable it after an unplug, manual mute or external volume change.
-    func restore() throws {
+    func restore(afterFailure: Bool = false) throws {
         guard !closed else { return }
-        let mutedAsExpected = (try? io.muted(interface)) == (!engaged || targetTrim == nil)
+        let keepSilent = afterFailure && (recording || !savedMutes.isEmpty)
         var failures = [String]()
+        if keepSilent {
+            allowPreviousSub = false
+            do { try silenceMains() }
+            catch { failures.append(error.localizedDescription) }
+        }
+        let mutedAsExpected = (try? io.muted(interface)) == (!engaged || targetTrim == nil)
         do { try io.mute(interface, true) }
         catch { failures.append(error.localizedDescription) }
         do {
             if changedDefault, try io.current() == bridge {
                 if previous == interface && !failures.isEmpty {
-                    throw StudioError.message("无法确认低音炮静音，未切回直出")
+                    throw StudioError.message("无法确认音箱静音，未切回直出")
                 }
                 if previous == interface { _ = try io.check(interface, running: false) }
                 try io.select(previous)
@@ -215,6 +282,7 @@ final class Hardware {
             allowPreviousSub = false
             throw StudioError.message("恢复设备时出错。" + failures.joined(separator: " · "))
         }
+        if !keepSilent { try restoreMains() }
         closed = true
     }
 }
@@ -308,12 +376,20 @@ private struct HAL: MonitorIO {
             let header = MemoryLayout<AudioChannelLayout>.size - MemoryLayout<AudioChannelDescription>.stride
             guard n >= header else { return false }
             let tag = p.load(as: AudioChannelLayoutTag.self)
-            if tag == kAudioChannelLayoutTag_MPEG_5_1_A { return true }
+            let physical = d.name == Hardware.physical
+            if tag == kAudioChannelLayoutTag_MPEG_5_1_A { return !physical }
+            let ports = physical ? Wiring.speakers : Array(1...6)
+            let required = ports.max()!
             guard tag == kAudioChannelLayoutTag_UseChannelDescriptions,
-                  n >= header + 6 * MemoryLayout<AudioChannelDescription>.stride,
-                  p.load(fromByteOffset: 8, as: UInt32.self) >= 6 else { return false }
+                  n >= header + required * MemoryLayout<AudioChannelDescription>.stride,
+                  p.load(fromByteOffset: 8, as: UInt32.self) >= UInt32(required) else { return false }
             let labels = p.advanced(by: header).assumingMemoryBound(to: AudioChannelDescription.self)
-            return (0..<6).allSatisfy { labels[$0].mChannelLabel == UInt32($0 + 1) }
+            if physical {
+                for port in Wiring.phones where (1...6).contains(labels[port - 1].mChannelLabel) {
+                    return false
+                }
+            }
+            return (0..<6).allSatisfy { labels[ports[$0] - 1].mChannelLabel == UInt32($0 + 1) }
         }
     }
 
@@ -337,9 +413,9 @@ private struct HAL: MonitorIO {
         guard device.name == Hardware.physical, try count(id, output) == 20 else {
             throw StudioError.message("需要 UMC1820 的 20 路输出")
         }
-        guard mapped else { throw StudioError.message(hint) }
+        guard mapped else { throw StudioError.message("音频 MIDI 设置中请将 UMC1820 的 L R C LFE Ls Rs 分别设为 1 2 7 8 5 6") }
         guard try gain(id, 0) <= -2.999 else { throw StudioError.message("UMC1820 主音量超过 −3 dB") }
-        for (i, db) in [(1,-6.25),(2,-7.65),(3,-28.30),(5,-15.10),(6,-14.90)] {
+        for (i, db) in [(1,-6.25),(2,-7.65),(7,-28.30),(5,-15.10),(6,-14.90)] {
             guard try abs(gain(id, UInt32(i)) - db) <= 0.05 else {
                 throw StudioError.message("UMC1820 第 \(i) 路应为 \(db) dB，请先核对系统衰减")
             }
@@ -353,11 +429,31 @@ private struct HAL: MonitorIO {
         return Double(value)
     }
 
-    func muted(_ d: OutputDevice) throws -> Bool {
-        try read(d.id, address(kAudioDevicePropertyMute, output, 4), UInt32(0)) != 0
+    func channelMuted(_ d: OutputDevice, _ port: Int) throws -> Bool {
+        try live(d)
+        return try read(d.id, address(kAudioDevicePropertyMute, output, UInt32(port)), UInt32(0)) != 0
     }
 
-    func trim(_ d: OutputDevice) throws -> Double { try gain(d.id, 4) }
+    func setChannelMute(_ d: OutputDevice, _ port: Int, _ value: Bool) throws {
+        try live(d)
+        try write(d.id, address(kAudioDevicePropertyMute, output, UInt32(port)), UInt32(value ? 1 : 0)) {
+            try channelMuted(d, port) == value
+        }
+    }
+
+    func checkPhones(_ d: OutputDevice) throws {
+        let left = try gain(d.id, 3), right = try gain(d.id, 4)
+        guard try !channelMuted(d, 3), try !channelMuted(d, 4),
+              abs(left - right) <= 0.05, left > -96, right > -96 else {
+            throw StudioError.message("请先确认中置和炮已移到 7/8，再解除 3/4 静音并设为相同电平")
+        }
+    }
+
+    func muted(_ d: OutputDevice) throws -> Bool {
+        try read(d.id, address(kAudioDevicePropertyMute, output, UInt32(Wiring.sub)), UInt32(0)) != 0
+    }
+
+    func trim(_ d: OutputDevice) throws -> Double { try gain(d.id, UInt32(Wiring.sub)) }
 
     // HAL properties can update asynchronously. Confirm the actual readback.
     private func write<T>(_ id: AudioObjectID, _ property: AudioObjectPropertyAddress,
@@ -377,7 +473,7 @@ private struct HAL: MonitorIO {
 
     func mute(_ d: OutputDevice, _ value: Bool) throws {
         try live(d)
-        try write(d.id, address(kAudioDevicePropertyMute, output, 4), UInt32(value ? 1 : 0)) {
+        try write(d.id, address(kAudioDevicePropertyMute, output, UInt32(Wiring.sub)), UInt32(value ? 1 : 0)) {
             try muted(d) == value
         }
     }
@@ -385,9 +481,9 @@ private struct HAL: MonitorIO {
     func setTrim(_ d: OutputDevice, _ value: Double) throws {
         try live(d)
         guard try muted(d), value.isFinite, value <= 0 else {
-            throw StudioError.message("第 4 路未静音或衰减无效，已跳过写入")
+            throw StudioError.message("第 8 路未静音或衰减无效，已跳过写入")
         }
-        try write(d.id, address(kAudioDevicePropertyVolumeDecibels, output, 4), Float32(value)) {
+        try write(d.id, address(kAudioDevicePropertyVolumeDecibels, output, UInt32(Wiring.sub)), Float32(value)) {
             try abs(trim(d) - value) <= 0.05 && muted(d)
         }
     }

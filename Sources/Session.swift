@@ -9,9 +9,20 @@ struct Preferences: Codable {
     var surroundFeed = false
     var manageBass = false
     var levelDB: Double = 0
+    var phonesDB: Double? = nil
+    var headphones: HeadphoneEQ? = nil
+    var upstreamLFE: Bool? = nil
+    var selectedBass: Bass { bass.ready ? bass : Assets.measured }
     var profile: Profile {
-        Profile(mode: mode, eq: !bypass.contains(mode), bass: bass,
-                surroundFeed: surroundFeed, levelDB: levelDB, manageBass: manageBass)
+        if mode == .recording {
+            return Profile(mode: mode, eq: !bypass.contains(mode), levelDB: phonesDB ?? -12,
+                           headphones: headphones ?? HeadphoneEQ())
+        }
+        var b = selectedBass
+        if mode.usesSub && upstreamLFE == true { b.lfeDB = max(-60, b.lfeDB - 10) }
+        return Profile(mode: mode, eq: !bypass.contains(mode), bass: b,
+                surroundFeed: surroundFeed, levelDB: levelDB,
+                manageBass: manageBass)
     }
 }
 
@@ -30,12 +41,12 @@ final class Session: ObservableObject {
     static let key = "studio.profile.v1"
     private let preview: Bool
     var profile: Profile { prefs.profile }
-    var locked: Bool { profile.mode.usesSub && profile.bass.trimDB == nil }
+    var locked: Bool { profile.mode.usesSub && !profile.bass.ready }
     var ready: Bool { !locked && status.interfaceOK && status.loopbackOK }
     var running: Bool { active != nil }
     var hint: String {
-        if locked { return "T10 尚未校准，4 路保持关闭。请先导入实测参数。" }
-        if !status.interfaceOK || !status.loopbackOK { return status.detail }
+        if locked { return "T10 参数来自原 4 路。换线后请点「核对 7/8 接线」，当前仅预览。" }
+        if !status.interfaceOK || !status.loopbackOK || !status.subMuted && !running { return status.detail }
         if status.detail.contains("MIDI") { return status.detail }
         return running ? "已接入系统默认输出。DAW 请选 BlackHole 16ch。" : "请先暂停播放，再接入监听。"
     }
@@ -46,11 +57,13 @@ final class Session: ObservableObject {
             status = DeviceStatus(interfaceOK:true,loopbackOK:false,defaultName:"UMC1820",subMuted:true,
                                   detail:"未找到 BlackHole 16ch")
             prefs.mode = .five
+            prefs.levelDB = -12
             return
         }
         if let data = UserDefaults.standard.data(forKey:Self.key),
            let saved = try? JSONDecoder().decode(Preferences.self,from:data) {
             prefs = saved
+            if prefs.bass.outputChannel != Wiring.sub { prefs.bass = Bass() }
         }
         refresh()
         timer = .scheduledTimer(withTimeInterval:1, repeats:true) { [weak self] _ in self?.refresh() }
@@ -79,7 +92,7 @@ final class Session: ObservableObject {
         }
     }
     private func cleanup(_ original: Error) -> String {
-        do { try engine.stop(); return original.localizedDescription }
+        do { try engine.stop(afterFailure: true); return original.localizedDescription + " · 请核对各路静音状态。" }
         catch { return original.localizedDescription + " · 恢复失败，暂停播放并核对设备。" + error.localizedDescription }
     }
     func change(_ block: (inout Preferences)->Void) {
@@ -87,8 +100,8 @@ final class Session: ObservableObject {
         var next = prefs
         block(&next)
         if running && (!status.interfaceOK || !status.loopbackOK) { return }
-        if running && next.mode.usesSub && next.bass.trimDB == nil {
-            message = "低音炮尚未校准，继续使用当前模式。断开后可以预览路由。"
+        if running && next.mode.usesSub && !next.bass.ready {
+            message = "请断开监听后核对 7/8 接线，当前模式保持不变。"
             return
         }
         message = nil
@@ -153,6 +166,34 @@ final class Session: ObservableObject {
     }
     func shutdown() throws { try queue.sync { try engine.stop() } }
 
+    func useMeasuredBass() {
+        guard !preview, !running, !busy else { return }
+        let alert = NSAlert()
+        alert.messageText = "已把中置接到 7、T10 接到 8 吗？"
+        alert.informativeText = "请先停播、关小耳机，确认 3/4 已与音箱断开，8 路已静音。沿用原 4 路实测值，接入时将 8 路设为 −38 dB。新端口尚未声学复测。"
+        alert.addButton(withTitle:"取消")
+        alert.addButton(withTitle:"已换线，沿用实测值")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        do {
+            try Hardware.checkMigration()
+            let b = try Assets.migratedBass()
+            change { $0.bass = b; $0.levelDB = min(-12, $0.levelDB) }
+            message = "已绑定到 8 路。请低电平核对新接线，尚未复测。"
+        } catch { message = error.localizedDescription }
+    }
+    func loadHeadphones() {
+        guard !busy, !running else { return }
+        let open = NSOpenPanel()
+        open.title = "导入耳机 EQ · JSON"
+        open.allowedContentTypes = [.json]
+        if open.runModal() == .OK, let url = open.url {
+            do {
+                let eq = try Assets.headphoneEQ(from: Data(contentsOf:url))
+                change { $0.headphones = eq }
+                message = "耳机 EQ 已导入，仅用于 REC 监听。"
+            } catch { message = "导入失败。" + error.localizedDescription }
+        }
+    }
     func loadCalibration() {
         guard !busy, !running else { return }
         let open = NSOpenPanel()
@@ -161,7 +202,7 @@ final class Session: ObservableObject {
         if open.runModal() == .OK, let url = open.url {
             do {
                 let b = try Assets.calibration(from: Data(contentsOf:url))
-                change { $0.bass = b }
+                change { $0.bass = b; $0.upstreamLFE = false; $0.levelDB = min(-12, $0.levelDB) }
                 message = "校准档已导入，重新接入监听后生效。"
             } catch { message = "导入失败。" + error.localizedDescription }
         }
