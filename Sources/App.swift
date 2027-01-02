@@ -62,6 +62,9 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         add(session.profile.mode == .recording ? "耳机 EQ 已关闭" : "校正 EQ",#selector(toggleEQ),!session.busy && session.profile.mode != .recording).state = session.profile.eq ? .on:.off
+        if session.profile.mode != .recording {
+            add("模式等响",#selector(toggleMatching),!session.busy).state = session.prefs.matchModes == true ? .on:.off
+        }
         if session.running {
             add("断开并恢复默认输出",#selector(stop))
         } else {
@@ -77,6 +80,7 @@ final class Delegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func quit() { NSApp.terminate(nil) }
     @objc func connect() { session.start() }
     @objc func stop() { session.stop() }
+    @objc func toggleMatching() { session.setMatching(session.prefs.matchModes != true) }
     @objc func toggleEQ() { session.toggleEQ() }
     @objc func selectMode(_ item:NSMenuItem) { session.select(Mode.allCases[item.tag]) }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {
@@ -125,12 +129,14 @@ struct Launcher {
                 model.select(mode)
                 let dryPreview = index == Mode.allCases.count
                 if dryPreview { model.toggleEQ() }
+                if mode == .surround51 { model.setMatching(true) }
                 let content = NSHostingView(rootView:Panel(session:model))
                 content.frame = NSRect(x:0,y:0,width:Panel.width,height:Panel.height)
                 content.appearance = NSAppearance(named:.darkAqua)
                 content.layoutSubtreeIfNeeded()
                 guard let bitmap = content.bitmapImageRepForCachingDisplay(in:content.bounds) else {exit(2)}
                 content.cacheDisplay(in:content.bounds,to:bitmap)
+                if mode == .surround51 { model.setMatching(false) }
                 guard let png = bitmap.representation(using:.png,properties:[:]) else {exit(3)}
                 try png.write(to:URL(fileURLWithPath:args[1]).appendingPathComponent(mode.rawValue + (dryPreview ? "-dry.png" : ".png")))
             }

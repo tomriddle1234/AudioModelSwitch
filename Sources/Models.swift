@@ -36,6 +36,42 @@ struct ListeningPositionSPL: Decodable {
     }
 }
 
+/// REW readings for simultaneous playback at a fixed master setting.
+/// Only configurations actually measured are eligible for matching.
+struct CombinedSPL: Decodable {
+    let date: String
+    let levelDB: Double
+    let eqOn: [String:Double]
+    let eqOff: [String:Double]
+    let verifiedEQ: [String:Double]
+    let verifiedDry: [String:Double]?
+    func key(_ p: Profile) -> String {
+        let alternate = (p.mode == .rear && p.surroundFeed) ||
+            ((p.mode == .surround51 || p.mode == .phantom41) && p.manageBass)
+        return p.mode.rawValue + (alternate ? "Alt" : "")
+    }
+    func verified(_ p: Profile) -> Double? {
+        (p.eq ? verifiedEQ : verifiedDry)?[key(p)]
+    }
+    var target: Double? { (Array(eqOn.values) + eqOff.values).min() }
+
+    func reading(_ p: Profile, baseline: Bass) -> Double? {
+        if p.mode == .recording { return nil }
+        if p.mode.usesSub {
+            var b = p.bass
+            // Legacy 3/4 measurements can be carried to 7/8 only for the same preset.
+            b.outputChannel = baseline.outputChannel
+            if b != baseline { return nil }
+        }
+        return (p.eq ? eqOn : eqOff)[key(p)]
+    }
+    func offset(_ p: Profile, baseline: Bass) -> Double? {
+        guard let reference = target, let value = reading(p,baseline:baseline),
+              (-12...0).contains(reference-value) else { return nil }
+        return reference-value
+    }
+}
+
 enum Wiring {
     static let speakers = [1, 2, 7, 8, 5, 6]
     static let sub = speakers[3]

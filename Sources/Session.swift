@@ -8,11 +8,13 @@ struct Preferences: Codable {
     var bass = Bass()
     var surroundFeed = false
     var manageBass = false
-    var levelDB: Double = 0
+    var levelDB: Double = -12
+    var matchModes: Bool? = nil
     var phonesDB: Double? = nil
     var upstreamLFE: Bool? = nil
     var selectedBass: Bass { bass.ready ? bass : Assets.measured }
-    var profile: Profile {
+    var master: Double { mode == .recording ? phonesDB ?? -12 : levelDB }
+    var referenceProfile: Profile {
         if mode == .recording {
             return Profile(mode: mode, eq: false, levelDB: phonesDB ?? -12)
         }
@@ -21,6 +23,21 @@ struct Preferences: Codable {
         return Profile(mode: mode, eq: !bypass.contains(mode), bass: b,
                 surroundFeed: surroundFeed, levelDB: levelDB,
                 manageBass: manageBass)
+    }
+    // Measurements use the original LFE level. With the upstream option
+    // the decoder supplies 10 dB and the DSP removes the same 10 dB.
+    var measurementProfile: Profile {
+        var p = referenceProfile
+        p.bass = selectedBass
+        return p
+    }
+    var compensation: Double? {
+        Assets.combined?.offset(measurementProfile, baseline: Assets.measured)
+    }
+    var profile: Profile {
+        var p = referenceProfile
+        if matchModes == true, let correction = compensation { p.levelDB += correction }
+        return p
     }
 }
 
@@ -34,6 +51,9 @@ final class Session: ObservableObject {
     private let queue = DispatchQueue(label:"local.ams.engine")
     private let engine = Engine()
     private var checking = false
+    private var levelPending = false
+    private var persist: DispatchWorkItem?
+    private var generation = 0
     private var pendingStop = false
     private var timer: Timer?
     static let key = "studio.profile.v1"
@@ -107,6 +127,51 @@ final class Session: ObservableObject {
         save()
         if running && active != profile { start() }
     }
+    func setMaster(_ value: Double) {
+        guard !busy, value.isFinite else { return }
+        let db = max(-80, min(0,(value*10).rounded()/10))
+        guard prefs.master != db else { return }
+        if prefs.mode == .recording { prefs.phonesDB = db } else { prefs.levelDB = db }
+        persist?.cancel()
+        let update = DispatchWorkItem { [weak self] in self?.save() }
+        persist = update
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.3, execute:update)
+        submitLevel()
+    }
+    func setMatching(_ enabled: Bool) {
+        guard !busy, prefs.mode != .recording else { return }
+        prefs.matchModes = enabled
+        save()
+        submitLevel()
+    }
+
+    // At most one pending write. During rapid drags only the newest value
+    // survives. A mode change starts its own DSP with the current target.
+    private func submitLevel() {
+        guard !busy, running, active != profile, !levelPending else { return }
+        levelPending = true
+        DispatchQueue.main.asyncAfter(deadline:.now()+0.025) { [weak self] in
+            guard let self else { return }
+            guard !self.busy, let current = self.active else { self.levelPending = false; return }
+            let desired = self.profile, ticket = self.generation
+            var next = current
+            next.levelDB = desired.levelDB
+            guard next == desired, next != current else { self.levelPending = false; return }
+            self.queue.async {
+                let error: String?
+                do { try self.engine.setLevel(desired.levelDB); error = nil }
+                catch let failure { error = self.cleanup(failure) }
+                DispatchQueue.main.async {
+                    self.levelPending = false
+                    if self.generation == ticket && self.running {
+                        if let error { self.active = nil; self.message = error }
+                        else { self.active = desired }
+                    }
+                    self.submitLevel()
+                }
+            }
+        }
+    }
     func select(_ mode: Mode) { change { $0.mode = mode } }
     func toggleEQ() {
         guard profile.mode != .recording else { return }
@@ -117,6 +182,7 @@ final class Session: ObservableObject {
     }
     func start() {
         guard !preview, !busy, ready else {return}
+        generation += 1
         busy = true
         message = nil
         let p = profile
@@ -157,13 +223,14 @@ final class Session: ObservableObject {
     func stop() {
         guard !preview else {return}
         if busy { pendingStop = true; return }
+        generation += 1
         busy = true
         queue.async {
             do { try self.engine.stop(); self.finish(nil,nil) }
             catch { self.finish(nil, "恢复设备失败，请暂停播放。" + error.localizedDescription) }
         }
     }
-    func shutdown() throws { try queue.sync { try engine.stop() } }
+    func shutdown() throws { save(); try queue.sync { try engine.stop() } }
 
     func useMeasuredBass() {
         guard !preview, !running, !busy else { return }

@@ -8,6 +8,11 @@ enum Assets {
         guard let data = try? Data(contentsOf:url) else { return nil }
         return try? JSONDecoder().decode(ListeningPositionSPL.self,from:data)
     }()
+    static let combined: CombinedSPL? = {
+        let url = root.appendingPathComponent("combined.json")
+        guard let data = try? Data(contentsOf:url) else { return nil }
+        return try? JSONDecoder().decode(CombinedSPL.self,from:data)
+    }()
     static let filters = root.appendingPathComponent("filters.json")
     // Keep the measured physical port until an explicit wiring confirmation.
     static let measured: Bass = {
@@ -46,11 +51,17 @@ enum Assets {
 final class Engine {
     private var device: Hardware?
     private var proc: Process?
+    private var fader: Fader?
+
+    func setLevel(_ db: Double) throws {
+        guard proc?.isRunning == true, let fader else { throw StudioError.message("监听引擎未运行") }
+        try fader.set(db)
+    }
     private var folder: URL?
     private var log: FileHandle?
     private let fm = FileManager.default
 
-    private func startDSP(in dir: URL, input: FileHandle = .nullDevice) throws {
+    private func startDSP(in dir: URL, level: Double, input: FileHandle = .nullDevice) throws {
         let config = dir.appendingPathComponent("monitor.yml")
         let trace = dir.appendingPathComponent("launch.log")
         guard fm.createFile(atPath: trace.path, contents: nil) else {
@@ -58,7 +69,8 @@ final class Engine {
         }
         let child = Process()
         child.executableURL = Assets.executable
-        child.arguments = ["-v",config.path]
+        let port = Int.random(in:49152...65535)
+        child.arguments = ["-v","-a","127.0.0.1","-p",String(port),"--gain="+String(level),config.path]
         let handle = try FileHandle(forWritingTo: trace)
         child.standardOutput = handle
         child.standardError = handle
@@ -74,7 +86,7 @@ final class Engine {
             if lines.contains("Both capture and playback ready, release barrier") {
                 Thread.sleep(forTimeInterval: 0.12)
                 if child.isRunning {
-                    // Keep the descriptor open but unlink the log on shutdown.
+                    fader = try Fader(port:port,config:config,initial:level)
                     return
                 }
                 break
@@ -87,6 +99,8 @@ final class Engine {
     }
 
     private func terminateDSP() {
+        fader?.close()
+        fader = nil
         if let p = proc, p.isRunning {
             p.terminate()
             for _ in 0..<45 where p.isRunning { Thread.sleep(forTimeInterval: 0.02) }
@@ -110,7 +124,7 @@ final class Engine {
             if let device { try device.beginRecording() }
             else { device = try Hardware.prepare(p) }
         }
-        let cfg = try DSP.config(p, filtersURL: Assets.filters)
+        let cfg = try DSP.live(p, filtersURL: Assets.filters)
         let dir = fm.temporaryDirectory.appendingPathComponent("AMS-"+UUID().uuidString)
         try fm.createDirectory(at: dir, withIntermediateDirectories: false,
                                attributes: [.posixPermissions: 0o700])
@@ -133,7 +147,7 @@ final class Engine {
                 device = try Hardware.prepare(p)
             }
             folder = dir
-            try startDSP(in:dir)
+            try startDSP(in:dir,level:p.levelDB)
             try device!.engage()
             try verify()
         } catch {
@@ -145,6 +159,7 @@ final class Engine {
     func verify() throws {
         guard let device, proc?.isRunning == true else { throw StudioError.message("DSP 进程意外退出") }
         try device.verify()
+        try fader?.verify()
         if let log, try log.offset() > 2_000_000 {
             try log.truncate(atOffset: 0)
             try log.seek(toOffset: 0)
@@ -163,16 +178,17 @@ final class Engine {
 
 extension Engine {
     static func offlineCheck(_ profile: Profile) throws {
-        let graph = try DSP.config(profile,filtersURL:Assets.filters)
+        let graph = try DSP.live(profile,filtersURL:Assets.filters)
         var config = try JSONSerialization.jsonObject(with:graph) as! [String:Any]
-        // Silence via a pipe held open by the test, with no system capture or playback.
+        // Drive a constant through five independent channels. File I/O only.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let output = dir.appendingPathComponent("test.f32")
         config["devices"] = [
-            "samplerate":48000,"chunksize":256,"queuelimit":4,
+            "samplerate":48000,"chunksize":256,"queuelimit":4,"volume_ramp_time":40,"volume_limit":0,
             "capture":["type":"Stdin","channels":16,"format":"F32_LE"] as [String:Any],
-            "playback":["type":"File","filename":"/dev/null","channels":20,"format":"F32_LE"] as [String:Any]
+            "playback":["type":"File","filename":output.path,"channels":20,"format":"F32_LE"] as [String:Any]
         ] as [String:Any]
         let engine = Engine()
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false)
         engine.folder = dir
         let pipe = Pipe()
@@ -181,7 +197,43 @@ extension Engine {
             engine.terminateDSP()
         }
         try JSONSerialization.data(withJSONObject:config).write(to:dir.appendingPathComponent("monitor.yml"))
-        try engine.startDSP(in:dir, input:pipe.fileHandleForReading)
-        precondition(engine.proc?.isRunning == true)
+        try engine.startDSP(in:dir,level:profile.levelDB,input:pipe.fileHandleForReading)
+        let id = engine.proc?.processIdentifier
+        let frames = 256 * 48
+        var samples = [Float](repeating:0,count:frames*16)
+        for i in 0..<frames {
+            for bus in profile.mode.buses { samples[i*16 + bus-1] = Float(bus)/100 }
+        }
+        let source = samples.withUnsafeBytes { Data($0) }
+        var last: Float?
+        for (index,db) in [profile.levelDB,-24.5,-80,0,-15.5].enumerated() {
+            if index > 0 { try engine.setLevel(db) }
+            try pipe.fileHandleForWriting.write(contentsOf:source)
+            let size = (index+1)*frames*20*4
+            for _ in 0..<100 {
+                if (try? output.resourceValues(forKeys:[.fileSizeKey]).fileSize) ?? 0 >= size { break }
+                Thread.sleep(forTimeInterval:0.005)
+            }
+            let data = try Data(contentsOf:output)
+            guard data.count >= size else { throw StudioError.message("文件回读不完整 \(data.count) / \(size)") }
+            let end = size/4
+            let result = data.withUnsafeBytes { Array($0.bindMemory(to:Float.self)[(end-frames*20)..<end]) }
+            let gain = Float(pow(10,db/20))
+            for bus in profile.mode.buses {
+                let channel = Wiring.speakers[bus-1] - 1
+                let measured = result[(frames-1)*20 + channel]
+                let expected = Float(bus)/100 * gain
+                guard abs(measured - expected) < max(1e-9,expected*0.0002) else {
+                    throw StudioError.message("电平回读异常 \(bus) \(db) \(measured) / \(expected)")
+                }
+            }
+            let curve = stride(from:0,to:frames,by:1).map { result[$0*20] }
+            if let last {
+                let steps = zip([last]+curve,curve).map { abs($0-$1) }
+                guard steps.max()! < 0.0001 else { throw StudioError.message("音量跳变 \(steps.max()!)") }
+            }
+            last = curve.last
+            precondition(engine.proc?.isRunning == true && engine.proc?.processIdentifier == id)
+        }
     }
 }

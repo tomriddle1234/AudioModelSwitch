@@ -79,9 +79,53 @@ private struct ChannelMap: View {
     }
 }
 
+private struct Comparison: View {
+    let records: CombinedSPL
+    let selected: String
+    @State private var expanded = false
+    private let rows = [
+        ("stereo","2.0"),("stereo21","2.1"),("five","5.0"),
+        ("surround51","5.1"),("surround51Alt","5.1 · 低频管理"),
+        ("phantom41","4.1"),("phantom41Alt","4.1 · 低频管理"),
+        ("rear","仅环绕"),("rearAlt","环绕 · 缩混")
+    ]
+    var body: some View {
+        Button { expanded.toggle() } label: {
+            Image(systemName:"tablecells").font(.system(size:15)).foregroundColor(accent)
+        }.buttonStyle(.plain).help("比较所有模式的合播声压").accessibilityLabel("合播声压对照表")
+            .popover(isPresented:$expanded,arrowEdge:.trailing) {
+                VStack(alignment:.leading,spacing:14) {
+                    Text("工作听音位 实测声压 · 合播").font(.title3.bold())
+                    Text("\(records.date)    ·    总音量 −12 dB    ·    REW  dB(C) 慢档").foregroundColor(.secondary)
+                    Grid(alignment:.trailing,horizontalSpacing:20,verticalSpacing:10) {
+                        GridRow {
+                            Text("模式").gridColumnAlignment(.leading)
+                            Text("EQ 开")
+                            Text("开 + 等响")
+                            Text("EQ 关")
+                            Text("关 + 等响")
+                        }.foregroundColor(.secondary)
+                        ForEach(rows.indices,id:\.self) { i in
+                            let key = rows[i].0
+                            GridRow {
+                                Text(rows[i].1)
+                                Text(records.eqOn[key].map(db) ?? "—")
+                                Text(records.verifiedEQ[key].map(db) ?? "—")
+                                Text(records.eqOff[key].map(db) ?? "—")
+                                Text(records.verifiedDry?[key].map(db) ?? "—")
+                            }.foregroundColor(selected == key ? accent : .primary)
+                        }
+                    }.monospacedDigit()
+                    Text("原 3/4 接线，参考噪声合播。实际节目响度随各声道内容变化。")
+                        .font(.callout).foregroundColor(.secondary)
+                }.padding(20).preferredColorScheme(.dark)
+            }
+    }
+}
+
 struct Panel: View {
-    static let width: CGFloat = 1080
-    static let height: CGFloat = 666
+    static let width: CGFloat = 1140
+    static let height: CGFloat = 744
     @ObservedObject var session: Session
     private var profile: Profile { session.profile }
     private var mode: Mode { profile.mode }
@@ -103,7 +147,7 @@ struct Panel: View {
         HStack(spacing:0) {
             sidebar
             Rectangle().fill(hairline).frame(width:1)
-            VStack(alignment:.leading,spacing:17) {
+            VStack(alignment:.leading,spacing:10) {
                 header
                 HStack(spacing:18) {
                     if recording { headphonePanel }
@@ -115,9 +159,10 @@ struct Panel: View {
                 if !recording {
                     HStack(spacing:6) {
                         Image(systemName:"info.circle")
-                        Text("REW  ·  −20 dBFS  ·  逐箱校准记录，非实时读数。中置与 T10 沿用原 3/4 路，SUB 仅测独立 LFE。")
+                        Text("REW  ·  单箱与合播分开测量，均为历史记录。中置和 T10 沿用原 3/4 路，换线后需复测。")
                     }.font(.system(size:12)).foregroundColor(Color.white.opacity(0.68))
                 }
+                masterStrip
                 options
                 if mode == .recording {
                     Label("PHONES 选 3/4，MIX 拧到 PB。硬件直通可绕过静音，切回音箱前请先关麦克风返听。",systemImage:"exclamationmark.triangle")
@@ -214,7 +259,7 @@ struct Panel: View {
                 Text("立体声返听  ·  不处理录音输入").foregroundColor(faint)
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 .background(RoundedRectangle(cornerRadius:14).fill(accent.opacity(0.05)))
-            VStack(alignment:.leading,spacing:17) {
+            VStack(alignment:.leading,spacing:10) {
                 Text("耳机输出").font(.headline)
                 ForEach(0..<2,id:\.self) { i in
                     Divider()
@@ -246,7 +291,7 @@ struct Panel: View {
     private var outputTable: some View {
         VStack(spacing:0) {
             HStack(spacing:7) {
-                Text("工作听音位 实测声压").font(.system(size:16,weight:.semibold))
+                Text("工作听音位 实测声压 · 单箱").font(.system(size:16,weight:.semibold))
                 Text("dB(C) 慢档").font(.system(size:12)).foregroundColor(faint)
                 Spacer()
                 Text(Assets.spl?.date ?? "记录缺失").font(.system(size:12)).foregroundColor(faint)
@@ -276,16 +321,81 @@ struct Panel: View {
                     EQSlot(speaker: label[i],on:on,enabled:profile.eq,bands:entries)
                 }.font(.system(size:14)).opacity(on ? 1:0.62)
             }
-        }.frame(width:390)
+        }.frame(width:428)
         .help("ECM8000 原工作位相对读数，未独立标定。主箱、中置和环绕用 Speaker Cal，T10 用 Sub Cal。各列按当时电平记录，不随音量或配置变化。")
     }
-    private var options: some View {
-        VStack(alignment:.leading,spacing:14) {
+    private var masterStrip: some View {
+        let prefs = session.prefs
+        let enabled = prefs.matchModes == true
+        let offset = prefs.compensation
+        return HStack(spacing:17) {
+            MonitorDial(value:prefs.master,set:session.setMaster).id(recording)
+            VStack(alignment:.leading,spacing:6) {
+                Text(recording ? "耳机音量" : "监听总音量").foregroundColor(faint)
+                Text(String(format:"%.1f dB",prefs.master).replacingOccurrences(of:"-",with:"−"))
+                    .font(.system(size:27,weight:.semibold,design:.rounded)).monospacedDigit()
+                HStack(spacing:8) {
+                    Button("− 0.5"){ session.setMaster(prefs.master - 0.5) }.disabled(prefs.master <= -80)
+                    Button("+ 0.5"){ session.setMaster(prefs.master + 0.5) }.disabled(prefs.master >= 0)
+                }
+            }.frame(width:143,alignment:.leading)
+            Divider().frame(height:88)
+            if recording {
+                VStack(alignment:.leading,spacing:8) {
+                    Text("耳机电平单独记忆").font(.headline)
+                    Text("不参与音箱等响，录音输入保持原电平。").foregroundColor(faint)
+                }
+                Spacer()
+            } else {
+                VStack(alignment:.leading,spacing:10) {
+                    Toggle("模式等响",isOn:Binding(get:{enabled},set:session.setMatching))
+                        .toggleStyle(.switch).font(.system(size:16,weight:.semibold))
+                        .help("按工作位合播声压衰减较响的模式。关闭可能使当前模式变响。无对应记录时暂停补偿。")
+                    Text(offset.map { enabled ? "补偿  \(db($0)) dB" : "补偿关闭" } ?? "当前路由未测")
+                        .foregroundColor(offset == nil ? warm : enabled ? accent : faint)
+                    Text("总增益  \(db(profile.levelDB)) dB")
+                }.frame(width:161,alignment:.leading).monospacedDigit()
+                Divider().frame(height:88)
+                combinedColumn
+            }
+        }.padding(.horizontal,16).padding(.vertical,4)
+         .background(RoundedRectangle(cornerRadius:14).fill(Color.white.opacity(0.055)))
+         .disabled(session.busy)
+    }
+    private var combinedColumn: some View {
+        let ref = Assets.combined
+        let value = ref?.reading(session.prefs.measurementProfile,baseline:Assets.measured)
+        let enabled = session.prefs.matchModes == true
+        let verified = enabled && value != nil ? ref?.verified(profile) : nil
+        return VStack(alignment:.leading,spacing:7) {
             HStack {
-                Text("监听电平").fontWeight(.medium)
-                Picker("监听电平", selection:Binding(get:{profile.levelDB},set:{v in session.change{ if $0.mode == .recording { $0.phonesDB=v } else { $0.levelDB=v } }})) {
-                    ForEach([0.0,-3,-6,-9,-12,-20],id:\.self) { v in Text("\(Int(v)) dB").tag(v) }
-                }.labelsHidden().frame(width:92)
+                Text("工作听音位 实测声压 · \(mode.buses.count) 箱合播")
+                    .font(.system(size:15,weight:.semibold))
+                Spacer()
+                if let ref { Comparison(records:ref,selected:ref.key(profile)) }
+            }
+            HStack(alignment:.firstTextBaseline,spacing:8) {
+                Text((verified ?? value).map(db) ?? "未测").font(.system(size:26,weight:.semibold,design:.rounded))
+                    .foregroundColor(profile.eq ? accent : warm).monospacedDigit()
+                Text("dB(C)").foregroundColor(faint)
+                Text(profile.eq ? "EQ 开" : "EQ 关")
+            }
+            if value != nil {
+                Text("总音量 −12 dB  ·  " + (verified == nil ? "等响关" : "等响开复测")).foregroundColor(faint)
+            }
+            if mode.usesSub && session.prefs.upstreamLFE == true {
+                Text("沿用上游未加增益的记录").foregroundColor(warm)
+            }
+            if value == nil { Text(enabled ? "等响已暂停" : "此配置没有合播记录").foregroundColor(warm) }
+            else if enabled && verified == nil { Text("等响后未复测").foregroundColor(warm) }
+            else if let v = value, verified != nil { Text("等响关  \(db(v)) dB(C)").foregroundColor(faint) }
+        }.frame(maxWidth:.infinity,alignment:.leading)
+        .help("ECM8000 相对读数，C 慢档。REW 双频带参考噪声，主声道各 −20 dBFS，4.1 / 5.1 的独立 LFE 为 −30 dBFS。2.0 / 2.1 使用同一对输入。合播记录不随旋钮变化。")
+    }
+    private var options: some View {
+        VStack(alignment:.leading,spacing:7) {
+            HStack {
+                Text("信号路由").fontWeight(.medium)
                 Spacer()
                 if mode.usesSub {
                     Toggle("上游已加 10 dB",isOn:Binding(get:{session.prefs.upstreamLFE == true},
@@ -327,7 +437,7 @@ struct Panel: View {
                         .foregroundColor(bass.ready ? accent:warm)
                 }
             }.foregroundColor(faint)
-        }.font(.system(size:13)).padding(15).background(RoundedRectangle(cornerRadius:12).fill(Color.white.opacity(0.04))).disabled(session.busy)
+        }.font(.system(size:13)).padding(10).background(RoundedRectangle(cornerRadius:12).fill(Color.white.opacity(0.04))).disabled(session.busy)
     }
     private var footer: some View {
         VStack(alignment:.leading,spacing:13) {

@@ -5,7 +5,7 @@ enum Offline {
     static func test() throws {
         guard let spl = Assets.spl else { throw StudioError.message("缺少工作听音位实测声压记录") }
         let wet: [Double?] = [81.657,81.597,81.557,86.75,81.518,81.618]
-        let dry: [Double?] = [82.508,82.397,82.556,nil,82.432,82.37]
+        let dry: [Double?] = [82.508,82.397,82.556,89.59,82.432,82.37]
         for i in 0..<6 {
             precondition(spl.reading(i,eq:true) == wet[i] && spl.reading(i,eq:false) == dry[i])
         }
@@ -59,7 +59,47 @@ enum Offline {
         session.change { $0.bass = parsed; $0.levelDB = -9; $0.mode = .stereo21 }
         let decoded = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(session.prefs))
         precondition(!session.locked && session.profile == decoded.profile)
+        let original = session.profile
+        precondition(session.prefs.compensation == nil && old.matchModes != true)
+        session.setMatching(true)
+        precondition(session.profile == original)
+        session.change { $0.bass = transferred; $0.levelDB = -12 }
+        guard let records = Assets.combined, let target = records.target else { throw StudioError.message("缺少合播记录") }
+        precondition(records.levelDB == -12 && records.eqOn.count == 9)
+        for key in records.eqOn.keys {
+            precondition(abs(records.verifiedEQ[key]! - target) < 0.6)
+            precondition(abs(records.verifiedDry![key]! - target) < 0.6)
+        }
+        for mode in Mode.allCases where mode != .recording {
+            session.select(mode)
+            for _ in 0...1 {
+                let p = session.profile
+                let measured = records.reading(p,baseline:Assets.measured)!
+                precondition(abs(measured + p.levelDB + 12 - target) < 1e-7 && p.levelDB <= -12)
+                precondition(records.verified(p) != nil)
+                session.toggleEQ()
+            }
+        }
+        session.change { $0.surroundFeed = true }
+        precondition(session.prefs.compensation != nil && session.profile.levelDB <= -12)
+        session.change { $0.mode = .surround51; $0.manageBass = true }
+        precondition(session.prefs.compensation != nil)
+        session.change { $0.manageBass = false; $0.upstreamLFE = true }
+        precondition(session.prefs.compensation != nil)
+        session.select(.recording)
+        session.setMaster(-30)
+        precondition(session.profile.levelDB == -30 && session.prefs.compensation == nil)
+        session.select(.five)
+        precondition(session.prefs.master == -12 && session.profile.levelDB < -12)
+        session.setMatching(false)
+        session.setMaster(3)
+        precondition(session.profile.levelDB == 0)
+        session.setMaster(-90)
+        precondition(session.profile.levelDB == -80)
+        session.setMaster(-11.23)
+        precondition(session.profile.levelDB == -11.2)
+        session.toggleEQ()
         try Engine.offlineCheck(session.profile)
-        print("Packaged app passed EQ memory, sub interlock, profile import and engine lifecycle tests.")
+        print("Passed EQ memory, sub interlock, profile import, matched SPL and 5-channel live fader amplitude, ramp and process tests.")
     }
 }

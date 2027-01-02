@@ -1,0 +1,48 @@
+{
+  "date": "2027-01-02",
+  "levelDB": -12,
+  "eqOn": {
+    "stereo": 71.82,
+    "stereo21": 71.88,
+    "rear": 71.48,
+    "five": 75.3,
+    "phantom41": 76.17,
+    "surround51": 75.95,
+    "rearAlt": 71.6,
+    "surround51Alt": 76.24,
+    "phantom41Alt": 76.42
+  },
+  "eqOff": {
+    "stereo": 72.77,
+    "stereo21": 73.34,
+    "rear": 72.48,
+    "five": 76.47,
+    "phantom41": 77.47,
+    "surround51": 77.2,
+    "rearAlt": 72.45,
+    "surround51Alt": 77.95,
+    "phantom41Alt": 78.17
+  },
+  "verifiedEQ": {
+    "stereo": 71.44,
+    "stereo21": 71.52,
+    "five": 71.83,
+    "surround51": 71.6,
+    "phantom41": 71.67,
+    "rear": 71.5,
+    "rearAlt": 71.37,
+    "surround51Alt": 71.7,
+    "phantom41Alt": 71.6
+  },
+  "verifiedDry": {
+    "stereo": 71.6,
+    "stereo21": 71.54,
+    "five": 71.62,
+    "surround51": 71.59,
+    "phantom41": 71.5,
+    "rear": 71.57,
+    "rearAlt": 71.52,
+    "surround51Alt": 71.57,
+    "phantom41Alt": 71.47
+  }
+}
